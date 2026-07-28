@@ -2,13 +2,34 @@
 <html lang="es-PE">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icono-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#f5e6c3" />
+
     <title>mapa51 — Sismo de Chupaca, Junín (18 de julio de 2026)</title>
     <meta
       name="description"
       content="Mapa del sismo de Chupaca, Junín, del 18 de julio de 2026. Epicentro, secuencia de réplicas en vivo desde el IGP y los distritos declarados en estado de emergencia."
     />
+
+    <!-- Open Graph y Twitter: la audiencia es global y esto se va a compartir.
+         La imagen se referencia absoluta a proposito: las redes no resuelven
+         rutas relativas al generar la vista previa. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_PE" />
+    <meta property="og:title" content="mapa51 — Sismo de Chupaca, Junín" />
+    <meta
+      property="og:description"
+      content="Epicentro, réplicas en vivo desde el IGP y los 7 distritos en estado de emergencia tras el sismo del 18 de julio de 2026."
+    />
+    <meta
+      property="og:image"
+      content="https://raw.githubusercontent.com/stivenrosales/mapa-51/main/docs/portada.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>
