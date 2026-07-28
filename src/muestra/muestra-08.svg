@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200" role="img" aria-label="Imagen de muestra ficticia. No es una foto real.">
+  <title>MUESTRA FICTICIA — no es una foto real</title>
+  <rect width="320" height="200" fill="#47606b"/>
+  <!-- Vereda hundida: losas planas, una desplazada hacia abajo. -->
+  <rect x="16" y="120" width="64" height="34" fill="#68838f"/>
+  <rect x="88" y="120" width="64" height="34" fill="#68838f"/>
+  <rect x="160" y="136" width="64" height="34" fill="#3a4e58"/>
+  <rect x="232" y="120" width="64" height="34" fill="#68838f"/>
+  <rect x="16" y="52" width="280" height="10" fill="#68838f"/>
+  <g transform="rotate(34 160 100)" fill="#e7eff3" opacity="0.15">
+    <rect x="-110" y="-30" width="540" height="13"/>
+    <rect x="-110" y="12" width="540" height="13"/>
+    <rect x="-110" y="54" width="540" height="13"/>
+    <rect x="-110" y="96" width="540" height="13"/>
+    <rect x="-110" y="138" width="540" height="13"/>
+    <rect x="-110" y="180" width="540" height="13"/>
+  </g>
+  <rect x="0" y="66" width="320" height="52" fill="#182228" opacity="0.84"/>
+  <text x="160" y="96" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="27" font-weight="700" fill="#f1f2f4" letter-spacing="1">MUESTRA FICTICIA</text>
+  <text x="160" y="30" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f2f4">NO ES UNA FOTO REAL</text>
+</svg>

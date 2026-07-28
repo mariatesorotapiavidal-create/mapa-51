@@ -60,13 +60,15 @@ const COLOR_FONDO_RESPALDO = '#eceef1'
  * glyphs. Es solo un fondo liso sobre el que SI se pueden montar las capas de
  * datos.
  *
- * POR QUE EXISTE: MapLibre emite 'load' unicamente cuando termino de cargar el
- * estilo, y todo `addSource`/`addLayer` depende de ese evento. Si OpenFreeMap
- * no contesta, 'load' no llega nunca y la pagina se queda con un rectangulo
- * gris: sin distritos en emergencia, sin epicentro y sin sismos. En una pagina
- * sobre un desastre con fallecidos, las calles del fondo son lo prescindible;
- * los datos no. Cambiar a este estilo hace que 'load' ocurra igual y las capas
- * se dibujen.
+ * POR QUE EXISTE: si OpenFreeMap no contesta, el estilo remoto nunca se parsea
+ * y no hay donde montar las capas. Este estilo se parsea al instante y emite
+ * su 'style.load', que es lo que dispara el montaje de los datos. En una
+ * pagina sobre un desastre con fallecidos, las calles del fondo son lo
+ * prescindible; los datos no.
+ *
+ * OJO: `setStyle` DESTRUYE todas las fuentes y capas del estilo anterior. Por
+ * eso el montaje de datos es idempotente y se re-ejecuta en cada 'style.load'
+ * (ver Mapa.tsx); no alcanza con montarlas una sola vez.
  */
 export const ESTILO_RESPALDO: EspecificacionEstilo = {
   version: 8,
@@ -83,13 +85,36 @@ export const ESTILO_RESPALDO: EspecificacionEstilo = {
 /**
  * Cuanto se espera al estilo remoto antes de pasar al respaldo.
  *
- * 8 s es deliberadamente generoso: en un 3G malo -que es exactamente la red de
- * una zona en emergencia- el style.json puede tardar varios segundos, y matarlo
- * antes cambiaria un mapa base que iba a llegar por un fondo liso. Pasado ese
- * punto se asume que no viene: es preferible perder las calles que perder los
- * datos. El cambio es de ida: la peticion del estilo remoto queda abortada.
+ * QUE MIDE, QUE ES LO QUE IMPORTA: el plazo corre contra 'style.load', o sea
+ * contra "llego y se parseo el style.json" (~30 KB). NO contra 'load', que
+ * espera ademas a que bajen TODOS los tiles, sprites y glyphs del viewport y a
+ * que haya un primer render completo. Medir contra 'load' era el bug: con
+ * OpenFreeMap perfectamente sano el plazo se cumplia igual, porque bajar
+ * decenas de tiles vectoriales tarda mas que eso, y encima 'load' no vuelve a
+ * emitirse si un solo recurso queda colgado.
+ *
+ * Contra el style.json solo, 8 s es MUY generoso: da de sobra incluso en el 3G
+ * malo de una zona en emergencia. Pasado ese punto se asume que no viene: es
+ * preferible perder las calles que perder los datos.
+ *
+ * EL CAMBIO ES DE IDA, a proposito. `setStyle` aborta la peticion del estilo
+ * remoto (Style#_remove cancela `_loadStyleRequest`), asi que no hay ninguna
+ * carga en vuelo que pueda "llegar tarde": recuperarse exigiria volver a
+ * pedirlo. Y volver al estilo remoto significaria otro setStyle, que destruye
+ * de nuevo las fuentes y capas de datos para re-montarlas: un parpadeo de los
+ * datos del sismo a cambio de recuperar las calles del fondo. No vale la pena.
  */
 export const MS_ESPERA_MAPA_BASE = 8000
+
+/**
+ * Aviso cuando se activo el respaldo pero los datos TODAVIA no estan montados.
+ *
+ * Existe para no mentir: el mensaje de 'mapa-base' promete que los distritos,
+ * el epicentro y los sismos se siguen viendo, y esa promesa solo es cierta una
+ * vez que las capas estan puestas. Mientras no lo esten, se dice la verdad.
+ */
+export const AVISO_MAPA_BASE_SIN_DATOS =
+  'No se pudo cargar el mapa base y todavía no se pueden dibujar los distritos, el epicentro ni los sismos. Vuelve a cargar la página.'
 
 /** Atribucion obligatoria (ODbL de OSM) + credito de fuentes de datos. */
 export const ATRIBUCION = [

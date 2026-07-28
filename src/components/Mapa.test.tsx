@@ -3,9 +3,17 @@ import { render, screen, act, cleanup } from '@testing-library/react'
 import { DISTRITOS_GEOJSON } from '../data/distritos'
 import type { DistritosFeatureCollection, FeatureDistrito } from '../data/distritos'
 import type { Sismo } from '../lib/igp/types'
+import { REPORTES_MUESTRA, TEXTO_MARCA_AGUA } from '../muestra/reportes.muestra'
+import {
+  AVISO_MODO_PROTOTIPO,
+  ID_CAPA_REPORTES_MUESTRA,
+  ID_FUENTE_REPORTES_MUESTRA,
+  reportesMuestraAGeoJson,
+} from '../muestra/muestra.logica'
 import Mapa from './Mapa'
 import {
   AVISO_DATOS_TRUNCADOS,
+  AVISO_MAPA_BASE_SIN_DATOS,
   EPICENTRO,
   EPICENTRO_PRELIMINAR,
   ESTILO_MAPA_URL,
@@ -13,6 +21,7 @@ import {
   ID_CAPA_EPICENTRO,
   ID_CAPA_EPICENTRO_PRELIMINAR,
   ID_CAPA_REPLICAS,
+  ID_FUENTE_DISTRITOS_POLIGONO,
   ID_FUENTE_EPICENTRO,
   ID_FUENTE_EPICENTRO_PRELIMINAR,
   ID_FUENTE_SISMOS,
@@ -32,6 +41,22 @@ interface ColeccionPuntos {
 // En jsdom no hay WebGL, asi que la libreria real no puede montarse. El doble
 // registra lo que el componente le PIDE al mapa (opciones, fuentes, capas,
 // handlers) para poder afirmar sobre la logica, que es lo unico nuestro.
+//
+// El doble imita el CICLO DE VIDA REAL de MapLibre 6, que es donde estaba el
+// bug. Verificado contra dist/maplibre-gl-dev.mjs y contra un navegador real:
+//
+//   - 'style.load' se emite cada vez que un estilo termina de PARSEARSE, o sea
+//     tambien despues de cada setStyle ("fired once the map's style has fully
+//     loaded or changed, after all necessary resources referenced by the style
+//     have been REQUESTED").
+//   - 'load' se emite recien cuando ademas TODOS los recursos estan
+//     descargados y hubo un primer render completo ("fired immediately after
+//     all necessary resources have been downloaded and the first visually
+//     complete rendering of the map has occurred"), y se emite UNA SOLA VEZ en
+//     la vida del mapa: Map#_render solo entra a `this._loaded = true` una vez.
+//   - setStyle DESTRUYE todas las fuentes y capas del estilo anterior.
+//   - addSource lanza si el id ya existe; addLayer emite 'error'; los dos
+//     lanzan "Style is not done loading." si el estilo todavia no cargo.
 // ---------------------------------------------------------------------------
 const maplibre = vi.hoisted(() => {
   interface RegistroCapa {
@@ -51,6 +76,10 @@ const maplibre = vi.hoisted(() => {
     removido: boolean
     /** Estilos pedidos por setStyle, en orden. El del constructor no cuenta. */
     estilos: unknown[]
+    /** El estilo vigente ya se parseo: recien ahi se pueden agregar capas. */
+    estiloListo: boolean
+    /** MapLibre emite 'load' una sola vez por mapa, pase lo que pase despues. */
+    loadEmitido: boolean
 
     constructor(opciones: Record<string, unknown>) {
       this.opciones = opciones
@@ -61,12 +90,23 @@ const maplibre = vi.hoisted(() => {
       this.cursor = ''
       this.removido = false
       this.estilos = []
+      this.estiloListo = false
+      this.loadEmitido = false
       instancias.push(this)
     }
 
     setStyle(estilo: unknown): FakeMap {
       this.estilos.push(estilo)
+      // Cambiar de estilo tira abajo TODO lo que habia montado sobre el
+      // anterior. Quien quiera sus datos de vuelta tiene que re-agregarlos.
+      this.fuentes.clear()
+      this.capas = []
+      this.estiloListo = false
       return this
+    }
+
+    isStyleLoaded(): boolean {
+      return this.estiloListo
     }
 
     on(tipo: string, capaOListener: unknown, listener?: unknown): FakeMap {
@@ -80,6 +120,8 @@ const maplibre = vi.hoisted(() => {
     }
 
     addSource(id: string, spec: Record<string, unknown>): FakeMap {
+      if (!this.estiloListo) throw new Error('Style is not done loading.')
+      if (this.fuentes.has(id)) throw new Error(`Source "${id}" already exists.`)
       this.fuentes.set(id, { spec, datos: spec.data })
       return this
     }
@@ -95,6 +137,13 @@ const maplibre = vi.hoisted(() => {
     }
 
     addLayer(capa: RegistroCapa): FakeMap {
+      if (!this.estiloListo) throw new Error('Style is not done loading.')
+      if (this.getLayer(capa.id)) {
+        this.emitir('error', {
+          error: new Error(`Layer "${capa.id}" already exists on this map.`),
+        })
+        return this
+      }
       this.capas.push(capa)
       return this
     }
@@ -114,6 +163,28 @@ const maplibre = vi.hoisted(() => {
 
     remove(): void {
       this.removido = true
+    }
+
+    /**
+     * El estilo vigente termino de parsearse. Es el momento en que MapLibre
+     * deja agregar fuentes y capas, y ocurre MUCHO antes de que bajen los
+     * tiles del mapa base.
+     */
+    cargarEstilo(): void {
+      this.estiloListo = true
+      this.emitir('styledata')
+      this.emitir('style.load')
+    }
+
+    /**
+     * Ademas del estilo, ya bajaron todos los tiles, sprites y glyphs. Esto es
+     * lo unico que hace que MapLibre emita 'load', y puede no ocurrir NUNCA si
+     * cualquier recurso del mapa base se queda colgado.
+     */
+    completarRecursos(): void {
+      if (this.loadEmitido) return
+      this.loadEmitido = true
+      this.emitir('load')
     }
 
     /** Dispara un evento registrado por el componente. */
@@ -162,8 +233,18 @@ const maplibre = vi.hoisted(() => {
 
   const instancias: FakeMap[] = []
   const popups: FakePopup[] = []
+  /** Que URL de worker recibio MapLibre. Se anota al importarse el modulo. */
+  const configuracion: { urlWorker?: string } = {}
 
-  return { FakeMap, FakePopup, FakeNavigationControl, FakeScaleControl, instancias, popups }
+  return {
+    FakeMap,
+    FakePopup,
+    FakeNavigationControl,
+    FakeScaleControl,
+    instancias,
+    popups,
+    configuracion,
+  }
 })
 
 vi.mock('maplibre-gl', () => ({
@@ -172,6 +253,9 @@ vi.mock('maplibre-gl', () => ({
   Popup: maplibre.FakePopup,
   NavigationControl: maplibre.FakeNavigationControl,
   ScaleControl: maplibre.FakeScaleControl,
+  setWorkerUrl: (url: string) => {
+    maplibre.configuracion.urlWorker = url
+  },
 }))
 
 // ---------------------------------------------------------------------------
@@ -215,9 +299,23 @@ function ultimoMapa() {
   return mapa
 }
 
+/** Camino feliz completo: el estilo se parseo Y bajaron todos los recursos. */
 function cargarMapa() {
   act(() => {
-    ultimoMapa().emitir('load')
+    const mapa = ultimoMapa()
+    mapa.cargarEstilo()
+    mapa.completarRecursos()
+  })
+}
+
+/**
+ * Solo el estilo, sin recursos. Es el caso que rompia la pagina: el estilo
+ * llega en menos de un segundo, pero si un tile o un sprite del mapa base se
+ * cuelga, 'load' no ocurre NUNCA y con el se perdian todos los datos.
+ */
+function cargarSoloElEstilo() {
+  act(() => {
+    ultimoMapa().cargarEstilo()
   })
 }
 
@@ -443,6 +541,71 @@ describe('<Mapa />', () => {
 })
 
 // ---------------------------------------------------------------------------
+// Los datos no dependen de que el mapa base termine de cargar
+//
+// BUG DE PRODUCCION: todo el addSource/addLayer colgaba de 'load', que MapLibre
+// emite recien "after all necessary resources have been downloaded and the
+// first visually complete rendering of the map has occurred". Es el evento MAS
+// restrictivo de la libreria: si un solo tile, sprite o glyph del mapa base se
+// cuelga, 'load' no se emite NUNCA y la pagina se queda sin distritos, sin
+// epicentro y sin sismos, para siempre.
+//
+// El evento correcto es 'style.load', que se emite en cuanto el estilo esta
+// parseado -"after all necessary resources referenced by the style have been
+// REQUESTED"- y ademas se vuelve a emitir despues de cada setStyle.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> con el mapa base a medio cargar', () => {
+  it('dibuja los datos apenas el estilo esta listo, sin esperar a los tiles', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+
+    // Llega el estilo, NO los recursos: 'load' nunca se emite.
+    cargarSoloElEstilo()
+
+    const mapa = ultimoMapa()
+    expect(mapa.fuentes.has(ID_FUENTE_DISTRITOS_POLIGONO)).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_SISMOS)).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_EPICENTRO)).toBe(true)
+    expect(mapa.getLayer(ID_CAPA_REPLICAS)).toBeDefined()
+    expect(mapa.getLayer(ID_CAPA_EPICENTRO)).toBeDefined()
+  })
+
+  it('vuelca los sismos aunque el mapa base nunca termine de cargar', () => {
+    const { rerender } = render(<Mapa sismos={[]} cargando error={null} />)
+    cargarSoloElEstilo()
+
+    rerender(<Mapa sismos={[sismo({ id: 7, magnitud: 4.2 })]} cargando={false} error={null} />)
+
+    const fuente = ultimoMapa().fuentes.get(ID_FUENTE_SISMOS)
+    expect(fuente?.datos).toEqual(sismosAGeoJson([sismo({ id: 7, magnitud: 4.2 })]))
+  })
+
+  it('no duplica fuentes ni capas si el estilo se vuelve a emitir', () => {
+    // 'styledata' se dispara muchas veces (tambien al llegar cada tile) y
+    // addSource LANZA si el id ya existe. El registro tiene que ser idempotente.
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    expect(() => {
+      cargarSoloElEstilo()
+      cargarSoloElEstilo()
+      cargarMapa()
+    }).not.toThrow()
+
+    const mapa = ultimoMapa()
+    const idsCapas = mapa.capas.map((capa) => capa.id)
+    expect(new Set(idsCapas).size).toBe(idsCapas.length)
+    expect(idsCapas.filter((id) => id === ID_CAPA_REPLICAS)).toHaveLength(1)
+  })
+
+  it('le dice a MapLibre donde vive su worker', () => {
+    // Sin esto el worker da 404 bajo Vite: `defaultWorkerUrl()` lo deriva de
+    // `import.meta.url`, que apunta al bundle pre-empaquetado en .vite/deps,
+    // donde el archivo del worker no existe. Y sin worker no se tesela NADA:
+    // ni el GeoJSON de los datos ni los tiles del mapa base.
+    expect(maplibre.configuracion.urlWorker).toBeTruthy()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // El mapa base no llega (A2)
 //
 // MapLibre solo emite 'load' cuando termino de cargar el ESTILO. Si
@@ -491,16 +654,58 @@ describe('<Mapa /> cuando el mapa base no llega', () => {
     act(() => {
       vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
     })
-    // MapLibre emite 'load' recien cuando termina de cargar un estilo. Como el
-    // remoto nunca cargo, el evento sigue pendiente y lo dispara el respaldo.
-    cargarMapa()
+    // El respaldo es un estilo local: se parsea al instante y no tiene tiles ni
+    // sprites que esperar. Con que emita 'style.load' alcanza para montar los
+    // datos; exigir 'load' seria volver al bug.
+    cargarSoloElEstilo()
 
     const mapa = ultimoMapa()
-    expect(mapa.fuentes.has('distritos-poligonos')).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_DISTRITOS_POLIGONO)).toBe(true)
     expect(mapa.fuentes.has(ID_FUENTE_SISMOS)).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_EPICENTRO)).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_EPICENTRO_PRELIMINAR)).toBe(true)
     expect(mapa.getLayer(ID_CAPA_REPLICAS)).toBeDefined()
     expect(mapa.getLayer(ID_CAPA_EPICENTRO)).toBeDefined()
     expect(mapa.fuentes.get(ID_FUENTE_SISMOS)?.datos).toEqual(sismosAGeoJson([sismo()]))
+  })
+
+  it('re-monta los datos que el cambio de estilo se llevo por delante', () => {
+    // setStyle destruye TODAS las fuentes y capas del estilo anterior. Si el
+    // estilo remoto alcanzo a cargar antes del plazo, los datos ya estaban
+    // montados y el respaldo se los lleva: hay que volver a ponerlos.
+    vi.useFakeTimers()
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+    cargarSoloElEstilo()
+    expect(ultimoMapa().fuentes.has(ID_FUENTE_DISTRITOS_POLIGONO)).toBe(true)
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+    cargarSoloElEstilo()
+
+    const mapa = ultimoMapa()
+    expect(mapa.fuentes.has(ID_FUENTE_DISTRITOS_POLIGONO)).toBe(true)
+    expect(mapa.getLayer(ID_CAPA_REPLICAS)).toBeDefined()
+  })
+
+  it('sigue sincronizando los sismos despues de cambiar de estilo', () => {
+    // El efecto de setData busca la fuente con getSource. Si el cambio de
+    // estilo la destruyo y nadie la repuso, getSource devuelve undefined y los
+    // sismos nuevos se pierden EN SILENCIO.
+    vi.useFakeTimers()
+    const { rerender } = render(<Mapa sismos={[]} cargando error={null} />)
+    cargarSoloElEstilo()
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+    cargarSoloElEstilo()
+
+    rerender(<Mapa sismos={[sismo({ id: 99, magnitud: 5 })]} cargando={false} error={null} />)
+
+    expect(ultimoMapa().fuentes.get(ID_FUENTE_SISMOS)?.datos).toEqual(
+      sismosAGeoJson([sismo({ id: 99, magnitud: 5 })]),
+    )
   })
 
   it('avisa en pantalla que el mapa base no se pudo cargar, y que los datos siguen', () => {
@@ -510,8 +715,29 @@ describe('<Mapa /> cuando el mapa base no llega', () => {
     act(() => {
       vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
     })
+    cargarSoloElEstilo()
 
+    // La promesa "los datos se siguen mostrando" solo se hace cuando ya es
+    // verdad: con las capas montadas sobre el estilo de respaldo.
     expect(screen.getByRole('alert')).toHaveTextContent(MENSAJES_ERROR_MAPA['mapa-base'])
+    expect(ultimoMapa().fuentes.has(ID_FUENTE_DISTRITOS_POLIGONO)).toBe(true)
+  })
+
+  it('no promete datos que todavia no dibujo', () => {
+    // Entre que se cumple el plazo y que el respaldo termina de cargar no hay
+    // ni una capa en pantalla. Decir ahi "los sismos se siguen mostrando"
+    // seria exactamente la mentira que reporto el usuario.
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+
+    const texto = screen.getByRole('alert').textContent ?? ''
+    expect(texto).toBe(AVISO_MAPA_BASE_SIN_DATOS)
+    expect(texto).not.toBe(MENSAJES_ERROR_MAPA['mapa-base'])
+    expect(ultimoMapa().capas).toHaveLength(0)
   })
 
   it('NO cambia de estilo ni avisa nada si el mapa base cargo a tiempo', () => {
@@ -665,5 +891,254 @@ describe('<Mapa /> errores de MapLibre', () => {
     const texto = screen.getByRole('alert').textContent ?? ''
     expect(texto).toContain('servicio de sismos del IGP')
     expect(texto).toMatch(/mapa/i)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// PROTOTIPO: reportes ciudadanos con foto (datos ficticios)
+//
+// Capa de MAQUETA. Los 8 reportes son inventados y existen solo para poder
+// mirar como se veria el mapa con puntos que llevan foto. Ver src/muestra/.
+//
+// El bloque que de verdad importa es el de mas abajo, "con el interruptor
+// APAGADO": es el que impide que unos datos inventados sobre un desastre con 5
+// personas fallecidas terminen publicados como si fueran reportes de vecinos.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> con el prototipo de reportes ENCENDIDO', () => {
+  it('monta la fuente y la capa de reportes de muestra', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    expect(mapa.fuentes.has(ID_FUENTE_REPORTES_MUESTRA)).toBe(true)
+    expect(mapa.getLayer(ID_CAPA_REPORTES_MUESTRA)).toBeDefined()
+  })
+
+  it('carga los 8 reportes de muestra en la fuente', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+    cargarMapa()
+
+    const fuente = ultimoMapa().fuentes.get(ID_FUENTE_REPORTES_MUESTRA)
+    expect(fuente?.datos).toEqual(reportesMuestraAGeoJson(REPORTES_MUESTRA))
+  })
+
+  it('muestra un banner permanente que avisa que son datos ficticios', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+
+    expect(screen.getByText(AVISO_MODO_PROTOTIPO)).toBeInTheDocument()
+  })
+
+  it('pinta la capa de muestra DISTINTA de los sismos y de los epicentros', () => {
+    // Si lo ficticio se pareciera a lo real, el prototipo enseñaria una mentira
+    // sobre como se ve el mapa. Se distingue por color (cian, fuera de la
+    // familia cromatica de los datos reales) y por acabado (es el unico punto
+    // opaco y con borde blanco solido).
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    const muestra = mapa.getLayer(ID_CAPA_REPORTES_MUESTRA)
+
+    expect(muestra?.paint).not.toEqual(mapa.getLayer(ID_CAPA_REPLICAS)?.paint)
+    expect(muestra?.paint).not.toEqual(mapa.getLayer(ID_CAPA_EPICENTRO)?.paint)
+    expect(muestra?.paint).not.toEqual(mapa.getLayer(ID_CAPA_EPICENTRO_PRELIMINAR)?.paint)
+  })
+
+  it('nombra la capa de muestra en la leyenda, y la declara ficticia ahi tambien', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+
+    expect(screen.getByText(/reporte de muestra \(fictici/i)).toBeInTheDocument()
+  })
+
+  it('abre un popup con miniatura, descripcion, fecha y distintivo de ficticio', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+    cargarMapa()
+
+    act(() => {
+      ultimoMapa().emitir(`click:${ID_CAPA_REPORTES_MUESTRA}`, {
+        lngLat: { lng: -75.3376, lat: -12.08542 },
+        features: [
+          {
+            properties: {
+              ficticio: true,
+              id: 'ficticio-01',
+              descripcion: 'Vía con grietas',
+              fecha: '2026-07-19',
+              fechaLegible: '19/07/2026',
+              foto: '/muestra-01.svg',
+            },
+          },
+        ],
+      })
+    })
+
+    const popup = maplibre.popups.at(-1)
+    const contenido = popup?.contenido
+    expect(contenido?.querySelector('img')?.getAttribute('src')).toBe('/muestra-01.svg')
+
+    const texto = contenido?.textContent ?? ''
+    expect(texto).toContain('Vía con grietas')
+    expect(texto).toContain('19/07/2026')
+    expect(texto).toContain(TEXTO_MARCA_AGUA)
+  })
+
+  it('repone la capa de muestra despues de un cambio de estilo', () => {
+    // setStyle destruye TODAS las fuentes y capas. La de muestra se monta desde
+    // el mismo montarCapasDeDatos idempotente que el resto, asi que vuelve sola.
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+    cargarSoloElEstilo()
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+    cargarSoloElEstilo()
+
+    const mapa = ultimoMapa()
+    expect(mapa.fuentes.has(ID_FUENTE_REPORTES_MUESTRA)).toBe(true)
+    expect(mapa.getLayer(ID_CAPA_REPORTES_MUESTRA)).toBeDefined()
+  })
+
+  it('no duplica la capa de muestra si el estilo se vuelve a emitir', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+
+    expect(() => {
+      cargarSoloElEstilo()
+      cargarSoloElEstilo()
+    }).not.toThrow()
+
+    const ids = ultimoMapa().capas.map((capa) => capa.id)
+    expect(ids.filter((id) => id === ID_CAPA_REPORTES_MUESTRA)).toHaveLength(1)
+  })
+
+  it('dibuja los reportes de muestra POR ENCIMA de los distritos', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+    cargarMapa()
+
+    const ids = ultimoMapa().capas.map((capa) => capa.id)
+    expect(ids.indexOf(ID_CAPA_REPORTES_MUESTRA)).toBeGreaterThan(ids.indexOf('distritos-relleno'))
+  })
+})
+
+// ---------------------------------------------------------------------------
+// EL TEST QUE IMPIDE QUE ESTO SE PUBLIQUE POR ACCIDENTE
+//
+// Con el interruptor apagado -que es lo que pasa en cualquier build de
+// produccion- no debe quedar NI UN rastro de los datos ficticios: ni fuente, ni
+// capa, ni handler, ni una palabra en el DOM.
+//
+// No alcanza con comprobar que la capa no esta: se barren TODAS las fuentes del
+// mapa buscando los ids, las descripciones y las coordenadas de los 8 reportes.
+// Si alguien manana los cuela por otra capa "para probar", esto se pone rojo.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> con el interruptor de prototipo APAGADO', () => {
+  it('no monta la fuente de reportes de muestra', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    expect(ultimoMapa().fuentes.has(ID_FUENTE_REPORTES_MUESTRA)).toBe(false)
+  })
+
+  it('no monta la capa de reportes de muestra', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    expect(ultimoMapa().getLayer(ID_CAPA_REPORTES_MUESTRA)).toBeUndefined()
+  })
+
+  it('NO deja ni un solo reporte ficticio en NINGUNA fuente del mapa', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    const todasLasFuentes = JSON.stringify([...ultimoMapa().fuentes.values()])
+
+    for (const reporte of REPORTES_MUESTRA) {
+      expect(todasLasFuentes, `se filtro el id de ${reporte.id}`).not.toContain(reporte.id)
+      expect(todasLasFuentes, `se filtro la descripcion de ${reporte.id}`).not.toContain(
+        reporte.descripcion,
+      )
+      // El PAR completo, tal como lo serializaria `coordinates`. Buscar cada
+      // numero por separado daba falso positivo: los puntos de muestra caen
+      // DENTRO de los distritos, asi que "-12.0843" aparece como prefijo de
+      // vertices reales del borde de Ahuac. El par exacto no puede aparecer
+      // por casualidad; si aparece, es que se colo el reporte.
+      expect(
+        todasLasFuentes,
+        `se filtraron las coordenadas de ${reporte.id}`,
+      ).not.toContain(JSON.stringify([reporte.lon, reporte.lat]))
+    }
+  })
+
+  it('no escribe el banner de prototipo en la pagina', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+
+    expect(screen.queryByText(AVISO_MODO_PROTOTIPO)).not.toBeInTheDocument()
+  })
+
+  it('no deja la marca "MUESTRA FICTICIA" en ninguna parte del DOM', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    expect(document.body.textContent ?? '').not.toContain(TEXTO_MARCA_AGUA)
+  })
+
+  it('no nombra la capa de muestra en la leyenda', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+
+    expect(screen.queryByText(/reporte de muestra/i)).not.toBeInTheDocument()
+  })
+
+  it('ni siquiera engancha el click de esa capa', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    expect(ultimoMapa().handlers.has(`click:${ID_CAPA_REPORTES_MUESTRA}`)).toBe(false)
+  })
+
+  it('sigue dibujando TODOS los datos reales: apagar la maqueta no rompe nada', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    expect(mapa.fuentes.has(ID_FUENTE_DISTRITOS_POLIGONO)).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_EPICENTRO)).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_EPICENTRO_PRELIMINAR)).toBe(true)
+    expect(mapa.fuentes.get(ID_FUENTE_SISMOS)?.datos).toEqual(sismosAGeoJson([sismo()]))
+  })
+
+  it('tampoco los monta sobre el estilo de respaldo', () => {
+    // El respaldo re-monta las capas desde cero. Es otro camino de codigo, y
+    // por lo tanto otra oportunidad de que lo ficticio se cuele.
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+    cargarSoloElEstilo()
+
+    expect(ultimoMapa().fuentes.has(ID_FUENTE_REPORTES_MUESTRA)).toBe(false)
+    expect(ultimoMapa().getLayer(ID_CAPA_REPORTES_MUESTRA)).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// La invariante: capa y banner son el MISMO booleano
+//
+// Una capa de puntos ficticios sin el aviso arriba es exactamente el escenario
+// que hay que evitar: alguien saca una captura y lo comparte como si fuera
+// real. Por eso los dos cuelgan de la misma prop, en el mismo componente, y no
+// de dos decisiones separadas que puedan desincronizarse.
+// ---------------------------------------------------------------------------
+describe('<Mapa />: capa ficticia y aviso van siempre juntos', () => {
+  it.each([true, false])('con mostrarReportesMuestra=%s, capa y banner coinciden', (activa) => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={activa} />)
+    cargarMapa()
+
+    const hayCapa = ultimoMapa().getLayer(ID_CAPA_REPORTES_MUESTRA) !== undefined
+    const hayBanner = screen.queryByText(AVISO_MODO_PROTOTIPO) !== null
+
+    expect(hayCapa).toBe(activa)
+    expect(hayBanner).toBe(hayCapa)
   })
 })

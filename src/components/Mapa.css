@@ -20,6 +20,34 @@
   border-block: 1px solid var(--linea);
 }
 
+/* ------------------------- PROTOTIPO (desechable) -------------------------
+   Banner de modo prototipo. Ocupa el ancho completo ARRIBA del lienzo, en flujo
+   normal: NO flota sobre el mapa y NO se puede cerrar.
+
+   Es a proposito. Un aviso flotante se puede tapar con un popup, se puede
+   descartar, y sobre todo se puede recortar al sacar una captura de pantalla de
+   "solo el mapa". Este tiene que salir en la captura, porque la captura es
+   justamente la via por la que unos puntos ficticios sobre un desastre real
+   terminarian circulando fuera de contexto.
+
+   Cian, el mismo color de los puntos ficticios: quien lee el banner ya sabe que
+   color buscar en el mapa. Y ese color no es el de ningun dato real.
+   Se borra junto con src/muestra/. */
+.mapa__prototipo {
+  --muestra: #0e7490;
+
+  margin: 0;
+  padding: 0.625rem 1rem;
+  border-block: 1px solid var(--muestra);
+  border-left: 4px solid var(--muestra);
+  background: #ecfeff;
+  color: #0b4a5c;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
 /* Avisos de estado (carga / error) flotando sobre el mapa. */
 .mapa__aviso {
   position: absolute;
@@ -116,6 +144,13 @@
   border: 1px solid var(--distrito-borde);
 }
 
+/* PROTOTIPO: debe coincidir con COLOR_MUESTRA_RELLENO/BORDE de muestra.logica.ts. */
+.mapa__marca--muestra {
+  background: #0e7490;
+  border: 2px solid #f8fafc;
+  outline: 1px solid #0e7490;
+}
+
 /* Distritos que no pudieron dibujarse: se declaran, no se inventan. */
 .mapa__faltantes {
   margin: 0;
@@ -175,8 +210,71 @@
   font-family: inherit;
 }
 
+/* ---------------- PROTOTIPO: popup de un reporte ficticio ----------------
+   El distintivo va ARRIBA de la miniatura, no debajo: quien abre el popup lee
+   que es ficticio ANTES de mirar la imagen. Se borra junto con src/muestra/. */
+.popup-muestra {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 220px;
+}
+
+.popup-muestra__distintivo {
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 3px;
+  background: #0e7490;
+  color: #f8fafc;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.popup-muestra__foto {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #0e7490;
+  border-radius: 3px;
+}
+
+.popup-muestra__descripcion {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #12161c;
+}
+
+.popup-muestra__fecha {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #5b6472;
+  font-variant-numeric: tabular-nums;
+}
+
+.popup-muestra__aclaracion {
+  margin: 0;
+  padding-top: 0.375rem;
+  border-top: 1px solid #dfe3e8;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #5b6472;
+}
+
 @media (width <= 480px) {
   .mapa__lienzo {
     height: clamp(280px, 52svh, 440px);
+  }
+
+  .mapa__prototipo {
+    padding-inline: 1rem;
+    font-size: 0.75rem;
+  }
+
+  /* En pantalla chica el popup de MapLibre se estrecha; la miniatura sigue el
+     ancho disponible en vez de forzar scroll horizontal. */
+  .popup-muestra {
+    max-width: 180px;
   }
 }

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200" role="img" aria-label="Imagen de muestra ficticia. No es una foto real.">
+  <title>MUESTRA FICTICIA — no es una foto real</title>
+  <rect width="320" height="200" fill="#66604a"/>
+  <!-- Canal esquematico: dos bordes paralelos y un bloque que lo interrumpe. -->
+  <rect x="0" y="86" width="320" height="14" fill="#847d63"/>
+  <rect x="0" y="140" width="320" height="14" fill="#847d63"/>
+  <rect x="0" y="100" width="320" height="40" fill="#4f4a39"/>
+  <rect x="180" y="94" width="52" height="52" fill="#a09879"/>
+  <circle cx="94" cy="120" r="18" fill="#a09879"/>
+  <g transform="rotate(-22 160 100)" fill="#f2efe4" opacity="0.15">
+    <rect x="-90" y="-30" width="500" height="14"/>
+    <rect x="-90" y="12" width="500" height="14"/>
+    <rect x="-90" y="54" width="500" height="14"/>
+    <rect x="-90" y="96" width="500" height="14"/>
+    <rect x="-90" y="138" width="500" height="14"/>
+    <rect x="-90" y="180" width="500" height="14"/>
+  </g>
+  <rect x="0" y="16" width="320" height="52" fill="#282516" opacity="0.84"/>
+  <text x="160" y="46" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="27" font-weight="700" fill="#f1f2f4" letter-spacing="1">MUESTRA FICTICIA</text>
+  <text x="160" y="186" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f2f4">NO ES UNA FOTO REAL</text>
+</svg>

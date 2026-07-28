@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200" role="img" aria-label="Imagen de muestra ficticia. No es una foto real.">
+  <title>MUESTRA FICTICIA — no es una foto real</title>
+  <rect width="320" height="200" fill="#5a5a66"/>
+  <!-- Planchas desprendidas: paralelogramos sueltos. -->
+  <polygon points="40,150 130,150 112,178 22,178" fill="#7c7c8c"/>
+  <polygon points="150,142 246,142 264,172 168,172" fill="#7c7c8c"/>
+  <polygon points="70,40 210,40 226,66 86,66" fill="#7c7c8c"/>
+  <g transform="rotate(-40 160 100)" fill="#edeef2" opacity="0.15">
+    <rect x="-110" y="-20" width="540" height="12"/>
+    <rect x="-110" y="20" width="540" height="12"/>
+    <rect x="-110" y="60" width="540" height="12"/>
+    <rect x="-110" y="100" width="540" height="12"/>
+    <rect x="-110" y="140" width="540" height="12"/>
+    <rect x="-110" y="180" width="540" height="12"/>
+    <rect x="-110" y="220" width="540" height="12"/>
+  </g>
+  <rect x="0" y="82" width="320" height="52" fill="#21212a" opacity="0.84"/>
+  <text x="160" y="112" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="27" font-weight="700" fill="#f1f2f4" letter-spacing="1">MUESTRA FICTICIA</text>
+  <text x="160" y="26" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f1f2f4">NO ES UNA FOTO REAL</text>
+</svg>
