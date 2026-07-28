@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, waitFor } from '@testing-library/react'
+import { renderHook, waitFor, cleanup } from '@testing-library/react'
 import type { Sismo } from '../lib/igp/types'
 import { useSismos } from './useSismos'
 import { fetchSismos } from '../lib/igp/client'
@@ -41,6 +41,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  // Cleanup manual: vitest corre sin `globals: true`, asi que el auto-cleanup
+  // de Testing Library no se engancha y los hooks quedarian montados.
+  cleanup()
   vi.restoreAllMocks()
 })
 

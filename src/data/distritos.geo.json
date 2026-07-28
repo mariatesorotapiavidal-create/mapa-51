@@ -8,10 +8,12 @@
         "provincia": "Chupaca",
         "departamento": "Junín",
         "decreto": "DS-111-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948271,
-        "ubigeo": "120902"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948271,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
@@ -1648,10 +1650,12 @@
         "provincia": "Chupaca",
         "departamento": "Junín",
         "decreto": "DS-106-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948285,
-        "ubigeo": "120903"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948285,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
@@ -2820,10 +2824,12 @@
         "provincia": "Chupaca",
         "departamento": "Junín",
         "decreto": "DS-106-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948362,
-        "ubigeo": "120906"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948362,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
@@ -3248,10 +3254,12 @@
         "provincia": "Huancayo",
         "departamento": "Junín",
         "decreto": "DS-106-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948287,
-        "ubigeo": "120111"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948287,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
@@ -4416,10 +4424,12 @@
         "provincia": "Huancayo",
         "departamento": "Junín",
         "decreto": "DS-106-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948385,
-        "ubigeo": "120136"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948385,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
@@ -4744,10 +4754,12 @@
         "provincia": "Huancayo",
         "departamento": "Junín",
         "decreto": "DS-106-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948299,
-        "ubigeo": "120116"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948299,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
@@ -5304,10 +5316,12 @@
         "provincia": "Huancayo",
         "departamento": "Junín",
         "decreto": "DS-111-2026-PCM",
-        "disponibilidad": "poligono",
-        "fuente": "Overpass API (OpenStreetMap), relation boundary=administrative",
-        "osmRelationId": 1948310,
-        "ubigeo": "120121"
+        "fuenteGeometria": "overpass",
+        "tipoGeometria": "poligono",
+        "osmType": "relation",
+        "osmId": 1948310,
+        "adminLevel": 8,
+        "disponible": true
       },
       "geometry": {
         "type": "Polygon",
