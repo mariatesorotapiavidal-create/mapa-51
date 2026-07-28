@@ -13,9 +13,13 @@ export interface RawIgpFeature {
    * ciegamente en un tercero y forzar su validacion en normalize.ts.
    */
   objectid: number | null
-  /** Epoch en MILISEGUNDOS, con granularidad de DIA (medianoche del evento). */
+  /**
+   * Epoch en MILISEGUNDOS, con granularidad de DIA. Marca la medianoche del
+   * dia del evento en hora PERUANA (UTC-5), o sea que en UTC cae a las
+   * 05:00:00Z. Ejemplo real: 1785128400000 = 2026-07-27T05:00:00Z = dia 27/07.
+   */
   fecha: number | null
-  /** Hora local del evento como string "HH:MM:SS". Complementa a "fecha". */
+  /** Hora local peruana del evento como string "HH:MM:SS". Complementa a "fecha". */
   hora: string | null
   lat: number | null
   lon: number | null
@@ -27,8 +31,12 @@ export interface RawIgpFeature {
   /** Intensidad sentida, ej: "IV-V Chupaca". */
   int_: string | null
   /**
-   * NO CONFIABLE: trae "OCEANO" y muchos null. Nunca filtrar ni normalizar
-   * por este campo (ver gotcha documentado en client.ts).
+   * Poblado casi siempre (solo 2 null en 505 filas, medido el 2026-07-27),
+   * pero inservible para acotar la zona: guarda "JUNÍN" en mayusculas y con
+   * tilde, y el LIKE de ArcGIS no pliega acentos ni mayusculas, ademas de
+   * mezclar no-departamentos ("OCEANO", "CHILE"). Aun acertando la grafia
+   * abarca todo el departamento, no la zona. El filtro va por "ref" (ver los
+   * gotchas medidos en client.ts).
    */
   departamento: string | null
 }

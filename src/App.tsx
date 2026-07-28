@@ -3,79 +3,28 @@ import Mapa from './components/Mapa'
 import { useSismos } from './hooks/useSismos'
 import {
   DISTRITOS_EMERGENCIA,
-  INSTITUCIONES_EDUCATIVAS_DANADAS,
-  SECUENCIA_SISMICA,
+  PROFUNDIDAD_REPLICAS_KM,
   SISMO_PRINCIPAL,
   VICTIMAS,
 } from './data/evento'
-import type { CifraVictimas } from './data/evento'
+import {
+  CIFRAS_VICTIMAS,
+  describirProfundidadReplicas,
+  fechaDeCorte,
+  fechaDeCorteSecuencia,
+  formatearFechaIso,
+  totalEventosSecuencia,
+  ultimaFechaSecuencia,
+} from './App.logica'
 
 const URL_IGP = 'https://www.gob.pe/igp'
 const URL_INFORME_IGP = SISMO_PRINCIPAL.fuente
 
-/**
- * Formatea una cifra de victimas SIEMPRE con su unidad y su precision.
- *
- * Un numero suelto ("300 damnificados") es informacion defectuosa: en este
- * evento la primera cifra eran ~300 FAMILIAS y la vigente son 2764 PERSONAS.
- * Sin la unidad las dos parecen la misma magnitud y no lo son.
- */
-export function formatearCifra(cifra: CifraVictimas): string {
-  const prefijo =
-    cifra.precision === 'aproximado' ? '~' : cifra.precision === 'minimo' ? 'más de ' : ''
-  return `${prefijo}${cifra.cantidad} ${cifra.unidad}`
-}
-
-export interface CifraMostrada {
-  clave: string
-  /** Cantidad y unidad SIEMPRE juntas: nunca se renderiza el numero solo. */
-  valor: string
-  etiqueta: string
-}
-
-/**
- * Las cifras tal como se muestran. Los colegios no pasan por formatearCifra
- * porque UnidadVictimas solo modela 'personas' | 'familias' — inventar ahi una
- * unidad "instituciones" seria tocar el modulo de datos de otro agente, asi
- * que la unidad se declara explicita en este texto.
- */
-export const CIFRAS_VICTIMAS: readonly CifraMostrada[] = [
-  { clave: 'fallecidos', valor: formatearCifra(VICTIMAS.fallecidos), etiqueta: 'fallecidas' },
-  { clave: 'heridos', valor: formatearCifra(VICTIMAS.heridos), etiqueta: 'heridas' },
-  {
-    clave: 'damnificados',
-    valor: formatearCifra(VICTIMAS.damnificados),
-    etiqueta: 'damnificadas',
-  },
-  {
-    clave: 'colegios',
-    valor: `${INSTITUCIONES_EDUCATIVAS_DANADAS} instituciones educativas`,
-    etiqueta: 'con daños estructurales (UGEL Chupaca)',
-  },
-]
-
-/** Total de sismos reportados por el IGP en la zona (suma de la secuencia). */
-export function totalEventosSecuencia(): number {
-  return SECUENCIA_SISMICA.reduce((total, dia) => total + dia.cantidadEventos, 0)
-}
-
-/** Ultimo dia con actividad reportada, para respaldar el aviso de "sigue activa". */
-function ultimaFechaSecuencia(): string {
-  return SECUENCIA_SISMICA[SECUENCIA_SISMICA.length - 1].fecha
-}
-
-function formatearFechaCorta(iso: string): string {
-  const [anio, mes, dia] = iso.split('-')
-  return `${dia}/${mes}/${anio}`
-}
-
 function App() {
-  const { sismos, cargando, error } = useSismos()
+  const { sismos, cargando, error, truncado } = useSismos()
 
   const decretos = [...new Set(DISTRITOS_EMERGENCIA.map((d) => d.decreto))]
-  const corte = formatearFechaCorta(
-    VICTIMAS.damnificados.fechaCorte.toISOString().slice(0, 10),
-  )
+  const corte = fechaDeCorte()
 
   return (
     <div className="app">
@@ -133,13 +82,14 @@ function App() {
 
         <p className="aviso-activo" role="note">
           La secuencia sísmica <strong>sigue activa</strong>: {totalEventosSecuencia()} sismos
-          reportados por el IGP en la zona de Chupaca, el último el{' '}
-          {formatearFechaCorta(ultimaFechaSecuencia())}. Las réplicas son más someras (9–12 km)
-          que el evento principal.
+          reportados por el IGP en la zona de Chupaca al corte del {fechaDeCorteSecuencia()}, el
+          último el {formatearFechaIso(ultimaFechaSecuencia())}. Ese conteo es una foto de esa
+          fecha, no el total de hoy.{' '}
+          {describirProfundidadReplicas(PROFUNDIDAD_REPLICAS_KM, SISMO_PRINCIPAL.profundidadKm)}
         </p>
       </header>
 
-      <Mapa sismos={sismos} cargando={cargando} error={error} />
+      <Mapa sismos={sismos} cargando={cargando} error={error} truncado={truncado} />
 
       <footer className="pie" role="contentinfo">
         <p>

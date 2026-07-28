@@ -2,6 +2,15 @@ import { describe, it, expect } from 'vitest'
 import { normalizeSismo, normalizeSismos } from './normalize'
 import type { RawIgpFeature } from './types'
 
+/**
+ * Epoch tal como lo devuelve el IGP en produccion (verificado en vivo el
+ * 2026-07-27: objectid 2161 trae fecha=1785128400000). Equivale a
+ * 2026-07-27T05:00:00.000Z, o sea la MEDIANOCHE del 27/07 en hora peruana
+ * (UTC-5). Los fixtures que usan Date.UTC(a, m, d) sin horas NO reproducen
+ * este formato y por eso ocultan el desfase de 5 horas.
+ */
+const FECHA_REAL_IGP = 1785128400000
+
 // Helper: construye un RawIgpFeature valido, con overrides puntuales por test.
 function makeRaw(overrides: Partial<RawIgpFeature> = {}): RawIgpFeature {
   return {
@@ -74,6 +83,45 @@ describe('normalizeSismo', () => {
     const sismo = normalizeSismo(raw)
 
     expect(sismo?.instante).toEqual(new Date(Date.UTC(2026, 6, 18, 0, 0, 0)))
+  })
+
+  // --- Defecto 4: desfase de zona horaria con el epoch REAL del IGP ---
+  //
+  // Convencion fijada por estos tests: los campos UTC del Date representan el
+  // reloj de pared PERUANO. Es la convencion que ya asume la UI, que formatea
+  // con getUTC* (ver formatearInstante en components/Mapa.tsx).
+
+  it('usa medianoche del dia peruano cuando "hora" es null y "fecha" trae el epoch real del IGP', () => {
+    // fecha = 2026-07-27T05:00:00Z (medianoche peruana). Sin "hora" no hay
+    // informacion horaria: el instante debe quedar en medianoche del 27, no
+    // en las 05:00, que seria inventar una hora que el IGP nunca reporto.
+    const raw = makeRaw({ fecha: FECHA_REAL_IGP, hora: null })
+
+    const sismo = normalizeSismo(raw)
+
+    expect(sismo?.instante).toEqual(new Date(Date.UTC(2026, 6, 27, 0, 0, 0)))
+  })
+
+  it('no adelanta el dia cuando "hora" viene poblada y "fecha" trae el epoch real del IGP', () => {
+    // Registro real: objectid 2161, fecha=1785128400000, hora="21:58:41".
+    // El sismo ocurrio el 27/07 a las 21:58:41 hora peruana; el instante debe
+    // reflejar ese dia y esa hora, no correrse al 28.
+    const raw = makeRaw({ fecha: FECHA_REAL_IGP, hora: '21:58:41' })
+
+    const sismo = normalizeSismo(raw)
+
+    expect(sismo?.instante).toEqual(new Date(Date.UTC(2026, 6, 27, 21, 58, 41)))
+  })
+
+  it('mantiene el instante estable sin importar la zona horaria de la maquina', () => {
+    // Determinismo: el resultado se compara contra un epoch absoluto, y la
+    // implementacion solo usa setters UTC. Si alguna vez se colara un setter
+    // local (setHours), este test fallaria en cualquier maquina fuera de UTC.
+    const raw = makeRaw({ fecha: FECHA_REAL_IGP, hora: '00:00:00' })
+
+    const sismo = normalizeSismo(raw)
+
+    expect(sismo?.instante.getTime()).toBe(Date.UTC(2026, 6, 27, 0, 0, 0))
   })
 
   it('conserva intensidad null cuando int_ no viene reportado', () => {

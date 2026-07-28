@@ -1,6 +1,10 @@
 /* Mapa: contenedor, leyenda y avisos de estado. Sobrio a proposito. */
 
 .mapa {
+  /* Se declara aca y no en index.css porque este es su unico consumidor: el
+     anillo del epicentro preliminar, que solo existe dentro del mapa. */
+  --epicentro-preliminar: #94a3b8;
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -38,6 +42,19 @@
 .mapa__aviso--error {
   border-color: var(--alerta-borde);
   color: var(--alerta-texto);
+  /* Los fallos del IGP y del mapa base son independientes y pueden coexistir:
+     el bloque crece hacia abajo con una linea por aviso. */
+  display: grid;
+  gap: 0.375rem;
+  /* Frases completas, no etiquetas: se les da ancho para que no queden en
+     columna de dos palabras en un celular. */
+  width: min(38rem, calc(100% - 1.5rem));
+  text-align: start;
+  text-wrap: pretty;
+}
+
+.mapa__aviso__linea {
+  margin: 0;
 }
 
 /* Leyenda */
@@ -76,6 +93,15 @@
 
 .mapa__marca--epicentro {
   border: 3px solid var(--epicentro);
+  background: transparent;
+}
+
+/* Preliminar: mismo anillo, apagado. Es referencia historica, no el dato
+   vigente, y la leyenda tiene que dejar ver esa jerarquia de un vistazo. */
+.mapa__marca--epicentro-preliminar {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--epicentro-preliminar);
   background: transparent;
 }
 

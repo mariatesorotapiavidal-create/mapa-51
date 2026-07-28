@@ -3,21 +3,34 @@ import type { RawIgpFeature, Sismo } from './types'
 
 /**
  * Combina "fecha" (epoch ms, granularidad de dia) con "hora" ("HH:MM:SS")
- * para producir el instante real del evento.
+ * para producir el instante del evento.
  *
- * Decision documentada: si "hora" viene null o vacio, se usa medianoche
- * (00:00:00) del dia de "fecha" tal cual, ya que "fecha" YA representa esa
- * medianoche. Se usan setters UTC (no locales) para que el resultado sea
- * determinista sin importar la zona horaria de la maquina que ejecuta el
- * codigo o los tests.
+ * CONVENCION: los campos UTC del Date resultante representan el reloj de
+ * pared PERUANO, no un instante absoluto en UTC. Es la convencion que ya
+ * asume la UI, que formatea con getUTC* (ver formatearInstante en
+ * components/Mapa.tsx). Por eso todo se manipula con setters UTC: el
+ * resultado es identico en cualquier maquina, sin importar su zona horaria.
+ *
+ * GOTCHA (verificado en vivo): "fecha" NO llega a medianoche UTC sino a
+ * medianoche de Peru (UTC-5), o sea a las 05:00:00Z. Ejemplo real:
+ * fecha=1785128400000 es 2026-07-27T05:00:00Z y representa el dia 27/07.
+ * Por eso `new Date(fecha)` a secas NO da medianoche: da las 05:00, y la UI
+ * terminaba mostrando "05:00:00" en registros que jamas reportaron hora.
+ *
+ * Decision: cuando "hora" viene null o vacia se normaliza explicitamente a
+ * medianoche del dia peruano (00:00:00), que es lo unico honesto cuando el
+ * IGP no reporto hora. Cuando "hora" viene poblada se escribe tal cual sobre
+ * los campos UTC, que bajo la convencion de arriba es la hora peruana real.
  */
 function combineFechaHora(fecha: number, hora: string | null): Date {
+  const instante = new Date(fecha)
+
   if (!hora) {
-    return new Date(fecha)
+    instante.setUTCHours(0, 0, 0, 0)
+    return instante
   }
 
   const [horas, minutos, segundos] = hora.split(':').map(Number)
-  const instante = new Date(fecha)
   instante.setUTCHours(horas, minutos, segundos, 0)
   return instante
 }

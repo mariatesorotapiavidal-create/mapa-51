@@ -4,300 +4,53 @@ import type { MapLayerMouseEvent } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './Mapa.css'
 import { DISTRITOS_GEOJSON } from '../data/distritos'
-import type { DistritosFeatureCollection, FeatureDistrito } from '../data/distritos'
-import { SISMO_PRINCIPAL } from '../data/evento'
+import type { DistritosFeatureCollection } from '../data/distritos'
 import type { Sismo } from '../lib/igp/types'
+import {
+  ATRIBUCION,
+  AVISO_DATOS_TRUNCADOS,
+  COLOR_DISTRITO_BORDE,
+  COLOR_DISTRITO_RELLENO,
+  COLOR_EPICENTRO,
+  COLOR_EPICENTRO_PRELIMINAR,
+  COLOR_REPLICA_BORDE,
+  COLOR_REPLICA_RELLENO,
+  EPICENTRO,
+  EPICENTRO_PRELIMINAR,
+  ESTILO_MAPA_URL,
+  ESTILO_RESPALDO,
+  ID_CAPA_EPICENTRO,
+  ID_CAPA_EPICENTRO_PRELIMINAR,
+  ID_CAPA_REPLICAS,
+  ID_FUENTE_DISTRITOS_POLIGONO,
+  ID_FUENTE_DISTRITOS_PUNTO,
+  ID_FUENTE_EPICENTRO,
+  ID_FUENTE_EPICENTRO_PRELIMINAR,
+  ID_FUENTE_SISMOS,
+  MENSAJES_ERROR_MAPA,
+  MS_ESPERA_MAPA_BASE,
+  ZOOM_INICIAL,
+  boundsCentradosEnEpicentro,
+  clasificarDistritos,
+  crearContenidoPopup,
+  mensajeDeErrorMapa,
+  sismosAGeoJson,
+} from './Mapa.logica'
+import type { ColeccionSismos, PropiedadesPopup } from './Mapa.logica'
 
-// ---------------------------------------------------------------------------
-// MAPA BASE — OpenFreeMap, estilo "positron"
-//
-// Fuente: https://tiles.openfreemap.org/styles/positron
-// Verificado en vivo antes de fijarlo (2026-07-27, con curl):
-//   - style.json                                   -> HTTP 200
-//   - TileJSON https://tiles.openfreemap.org/planet -> HTTP 200, maxzoom 14
-//   - tile real sobre Chupaca (z10/x297/y546.pbf)  -> HTTP 200, 24 KB
-//   - sprites y glyphs                             -> HTTP 200
-//
-// Por que este y no otro:
-//   - SIN API key, sin registro, sin cookies (requisito duro del proyecto).
-//   - NO son los tiles crudos de tile.openstreetmap.org, cuya politica de uso
-//     justo prohibe explicitamente aplicaciones de trafico alto. OpenFreeMap
-//     sirve tiles VECTORIALES propios generados con OpenMapTiles.
-//   - Los demotiles oficiales de MapLibre (demotiles.maplibre.org) tambien
-//     responden 200 y no piden key, pero solo llevan fronteras de paises hasta
-//     zoom ~5: a zoom 10, que es donde se ven los 7 distritos, se veria un
-//     lienzo vacio. Por eso quedaron descartados.
-//
-// Licencia y atribucion:
-//   - Datos: OpenStreetMap, licencia ODbL -> la atribucion es OBLIGATORIA por
-//     licencia. Va en ATRIBUCION, montada via `attributionControl` del mapa.
-//   - Software/estilos de OpenFreeMap: MIT.
-//
-// Limitaciones asumidas (los TOS de OpenFreeMap son explicitos):
-//   - Servicio "as-is", sin garantia de disponibilidad ni SLA; puede
-//     discontinuarse sin aviso. Si cae, el mapa base queda en blanco pero las
-//     capas de datos (sismos y distritos) se siguen dibujando.
-//   - maxzoom de los tiles = 14; mas alla MaplLibre sobreescala.
-//   - No hay CDN contratado por nosotros: la latencia depende de su instancia.
-// ---------------------------------------------------------------------------
-export const ESTILO_MAPA_URL = 'https://tiles.openfreemap.org/styles/positron'
-
-/** Atribucion obligatoria (ODbL de OSM) + credito de fuentes de datos. */
-export const ATRIBUCION = [
-  '<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>',
-  '<a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">&copy; OpenMapTiles</a>',
-  'Datos de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> (ODbL)',
-  'Sismos: <a href="https://www.gob.pe/igp" target="_blank" rel="noreferrer">IGP</a>',
-].join(' &middot; ')
-
-/**
- * Epicentro del sismo principal. Se deriva de SISMO_PRINCIPAL en vez de
- * repetir los numeros: hay una sola fuente de verdad para las coordenadas.
- */
-export const EPICENTRO = {
-  lat: SISMO_PRINCIPAL.latitud,
-  lon: SISMO_PRINCIPAL.longitud,
-} as const
-
-/** Zoom de respaldo: solo se usa si MapLibre no puede aplicar `bounds`. */
-export const ZOOM_INICIAL = 10
-
-export const ID_FUENTE_SISMOS = 'sismos'
-export const ID_CAPA_REPLICAS = 'sismos-circulos'
-export const ID_FUENTE_EPICENTRO = 'epicentro'
-export const ID_CAPA_EPICENTRO = 'epicentro-anillo'
-const ID_FUENTE_DISTRITOS_POLIGONO = 'distritos-poligonos'
-const ID_FUENTE_DISTRITOS_PUNTO = 'distritos-puntos'
-
-// Paleta sobria: es un mapa sobre un desastre con fallecidos, no un dashboard.
-const COLOR_EPICENTRO = '#7f1d1d'
-const COLOR_REPLICA_RELLENO = '#b45309'
-const COLOR_REPLICA_BORDE = '#78350f'
-const COLOR_DISTRITO_RELLENO = '#334155'
-const COLOR_DISTRITO_BORDE = '#1e293b'
-
-// ---------------------------------------------------------------------------
-// Radio segun magnitud
-// ---------------------------------------------------------------------------
-const MAGNITUD_BASE = 2
-const RADIO_MINIMO = 5
-const RADIO_MAXIMO = 26
-const PIXELES_POR_GRADO_MAGNITUD = 4
-
-/**
- * Radio en pixeles del circulo de un sismo.
- *
- * Escala lineal sobre la magnitud (no sobre la energia): la energia crece
- * ~10^1.5M, y usar eso haria que un M5.4 midiera cientos de veces un M3.4 y
- * tapara el mapa. Se acota arriba y abajo para que ningun circulo desaparezca
- * ni oculte los distritos. El calculo vive en JS -y no en una expresion de
- * MapLibre- justamente para poder testearlo; la capa consume `['get','radio']`.
- */
-export function radioPorMagnitud(magnitud: number): number {
-  const radio = RADIO_MINIMO + (magnitud - MAGNITUD_BASE) * PIXELES_POR_GRADO_MAGNITUD
-  return Math.min(RADIO_MAXIMO, Math.max(RADIO_MINIMO, radio))
-}
-
-// ---------------------------------------------------------------------------
-// Formato de fecha y hora
-// ---------------------------------------------------------------------------
-function dosDigitos(valor: number): string {
-  return String(valor).padStart(2, '0')
-}
-
-/**
- * Formatea el instante de un sismo como "DD/MM/AAAA, HH:MM:SS".
- *
- * GOTCHA: normalize.ts construye el Date con setters UTC a partir de la HORA
- * LOCAL peruana que publica el IGP. Es decir, los componentes UTC del Date YA
- * son la hora local del evento. Convertirlo a America/Lima aqui restaria 5
- * horas y mostraria una hora falsa. Por eso se leen componentes UTC.
- * Tampoco se usa Intl: su salida varia entre entornos y haria fragil el test.
- */
-export function formatearInstante(instante: Date): string {
-  const fecha = `${dosDigitos(instante.getUTCDate())}/${dosDigitos(instante.getUTCMonth() + 1)}/${instante.getUTCFullYear()}`
-  const hora = `${dosDigitos(instante.getUTCHours())}:${dosDigitos(instante.getUTCMinutes())}:${dosDigitos(instante.getUTCSeconds())}`
-  return `${fecha}, ${hora}`
-}
-
-// ---------------------------------------------------------------------------
-// GeoJSON de sismos
-// ---------------------------------------------------------------------------
-export interface PropiedadesSismo {
-  id: number
-  fechaHora: string
-  magnitud: number
-  profundidadKm: number
-  referencia: string
-  /** Radio en pixeles ya resuelto por radioPorMagnitud. */
-  radio: number
-}
-
-export interface FeatureSismo {
-  type: 'Feature'
-  geometry: { type: 'Point'; coordinates: [number, number] }
-  properties: PropiedadesSismo
-}
-
-export interface ColeccionSismos {
-  type: 'FeatureCollection'
-  features: FeatureSismo[]
-}
-
-/** Convierte los sismos normalizados del IGP en la coleccion que come la capa. */
-export function sismosAGeoJson(sismos: Sismo[]): ColeccionSismos {
-  return {
-    type: 'FeatureCollection',
-    features: sismos.map((sismo) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [sismo.lon, sismo.lat] },
-      properties: {
-        id: sismo.id,
-        fechaHora: formatearInstante(sismo.instante),
-        magnitud: sismo.magnitud,
-        profundidadKm: sismo.profundidadKm,
-        referencia: sismo.referencia,
-        radio: radioPorMagnitud(sismo.magnitud),
-      },
-    })),
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Distritos
-// ---------------------------------------------------------------------------
-export interface DistritosClasificados {
-  poligonos: FeatureDistrito[]
-  puntos: FeatureDistrito[]
-  /** Distritos que no tienen geometria: se listan, NUNCA se inventan. */
-  sinGeometria: FeatureDistrito[]
-}
-
-/**
- * Reparte los distritos segun lo que realmente se puede dibujar.
- *
- * Se decide mirando `feature.geometry`, NO `properties.disponible`.
- *
- * Motivo: distritos.ts entra al modulo con `as unknown as
- * DistritosFeatureCollection`, o sea que TypeScript NO verifica que el .json
- * tenga los campos que la interfaz promete. De hecho durante el desarrollo el
- * .json traia `disponibilidad`/`fuente` y la interfaz declaraba
- * `disponible`/`fuenteGeometria`: el booleano llegaba `undefined` y confiar en
- * el habria dejado los 7 distritos sin pintar. Hoy ambos ya estan alineados,
- * pero la geometria sigue siendo el unico dato que no puede mentir sobre si
- * hay algo que dibujar, y no depende de un cast sin verificar.
- */
-export function clasificarDistritos(
-  coleccion: DistritosFeatureCollection,
-): DistritosClasificados {
-  const poligonos: FeatureDistrito[] = []
-  const puntos: FeatureDistrito[] = []
-  const sinGeometria: FeatureDistrito[] = []
-
-  for (const feature of coleccion.features) {
-    const tipo = feature.geometry?.type
-    if (tipo === 'Polygon' || tipo === 'MultiPolygon') {
-      poligonos.push(feature)
-    } else if (tipo === 'Point') {
-      puntos.push(feature)
-    } else {
-      sinGeometria.push(feature)
-    }
-  }
-
-  return { poligonos, puntos, sinGeometria }
-}
-
-/** Margen en grados para que los bordes de los distritos no queden pegados al canvas. */
-const MARGEN_ENCUADRE_GRADOS = 0.015
-
-/**
- * Rectangulo de encuadre inicial: el mas chico que contiene los 7 distritos y
- * que ademas tiene al epicentro EXACTAMENTE en su centro.
- *
- * Un `fitBounds` sobre el bbox crudo de los distritos descentraria el
- * epicentro. Al hacer el rectangulo simetrico respecto de el se cumplen las
- * dos condiciones a la vez, y ademas se cumplen en cualquier tamano de
- * viewport: MapLibre elige el zoom que haga entrar el rectangulo, asi que en
- * movil se aleja solo en vez de recortar distritos.
- */
-export function boundsCentradosEnEpicentro(
-  coleccion: DistritosFeatureCollection,
-): [[number, number], [number, number]] {
-  let deltaLon = 0
-  let deltaLat = 0
-
-  const visitar = (coordenadas: unknown): void => {
-    if (!Array.isArray(coordenadas)) return
-    if (typeof coordenadas[0] === 'number' && typeof coordenadas[1] === 'number') {
-      deltaLon = Math.max(deltaLon, Math.abs(coordenadas[0] - EPICENTRO.lon))
-      deltaLat = Math.max(deltaLat, Math.abs(coordenadas[1] - EPICENTRO.lat))
-      return
-    }
-    for (const hijo of coordenadas as unknown[]) visitar(hijo)
-  }
-
-  for (const feature of coleccion.features) {
-    if (feature.geometry) visitar(feature.geometry.coordinates)
-  }
-
-  const anchoLon = deltaLon + MARGEN_ENCUADRE_GRADOS
-  const altoLat = deltaLat + MARGEN_ENCUADRE_GRADOS
-
-  return [
-    [EPICENTRO.lon - anchoLon, EPICENTRO.lat - altoLat],
-    [EPICENTRO.lon + anchoLon, EPICENTRO.lat + altoLat],
-  ]
-}
-
-// ---------------------------------------------------------------------------
-// Popup
-// ---------------------------------------------------------------------------
-export type PropiedadesPopup = Pick<
-  PropiedadesSismo,
-  'fechaHora' | 'magnitud' | 'profundidadKm' | 'referencia'
->
-
-function agregarFila(lista: HTMLDListElement, etiqueta: string, valor: string): void {
-  const dt = document.createElement('dt')
-  dt.textContent = etiqueta
-  const dd = document.createElement('dd')
-  dd.textContent = valor
-  lista.append(dt, dd)
-}
-
-/**
- * Arma el contenido del popup como DOM real, no como string HTML.
- *
- * `referencia` viene de un tercero (la API del IGP); pasarla por setHTML seria
- * un XSS almacenado. Con createElement + textContent el texto NUNCA se
- * interpreta como marcado, sin necesidad de escapar a mano.
- */
-export function crearContenidoPopup(propiedades: PropiedadesPopup): HTMLElement {
-  const contenedor = document.createElement('div')
-  contenedor.className = 'popup-sismo'
-
-  const lista = document.createElement('dl')
-  agregarFila(lista, 'Fecha y hora', propiedades.fechaHora)
-  agregarFila(lista, 'Magnitud', `M ${propiedades.magnitud}`)
-  agregarFila(lista, 'Profundidad', `${propiedades.profundidadKm} km`)
-
-  const referencia = document.createElement('p')
-  referencia.className = 'popup-sismo__referencia'
-  referencia.textContent = propiedades.referencia
-  lista.append(referencia)
-
-  contenedor.append(lista)
-  return contenedor
-}
-
-// ---------------------------------------------------------------------------
-// Componente
-// ---------------------------------------------------------------------------
 export interface MapaProps {
   sismos: Sismo[]
   cargando: boolean
+  /**
+   * Mensaje del IGP YA traducido para leer en pantalla (ver useSismos), o null.
+   * Aca NO se le agrega prefijo tecnico: se pinta tal cual llega.
+   */
   error: string | null
+  /**
+   * true si el IGP entrego una lista INCOMPLETA de sismos. Los que llegaron se
+   * dibujan igual, pero hay que decir que no son todos.
+   */
+  truncado?: boolean
   /** Inyectable para poder probar el caso "distrito sin geometria". */
   distritos?: DistritosFeatureCollection
 }
@@ -307,16 +60,27 @@ interface FuenteActualizable {
   setData: (datos: ColeccionSismos) => void
 }
 
+/**
+ * En que quedo el mapa base:
+ *   esperando -> el estilo remoto todavia no contesto
+ *   listo     -> cargo OpenFreeMap
+ *   respaldo  -> no llego a tiempo y se dibuja sobre el estilo local
+ */
+type EstadoMapaBase = 'esperando' | 'listo' | 'respaldo'
+
 export default function Mapa({
   sismos,
   cargando,
   error,
+  truncado = false,
   distritos = DISTRITOS_GEOJSON,
 }: MapaProps) {
   const contenedorRef = useRef<HTMLDivElement>(null)
   const mapaRef = useRef<MapLibreMap | null>(null)
   const popupRef = useRef<Popup | null>(null)
+  const estadoBaseRef = useRef<EstadoMapaBase>('esperando')
   const [estiloCargado, setEstiloCargado] = useState(false)
+  const [errorMapa, setErrorMapa] = useState<string | null>(null)
 
   const clasificados = useMemo(() => clasificarDistritos(distritos), [distritos])
 
@@ -329,6 +93,8 @@ export default function Mapa({
     // Se reinicia aca (y no en el cleanup) para no tocar estado despues de
     // desmontar el componente.
     setEstiloCargado(false)
+    setErrorMapa(null)
+    estadoBaseRef.current = 'esperando'
 
     const { poligonos, puntos } = clasificarDistritos(distritos)
 
@@ -346,7 +112,41 @@ export default function Mapa({
     mapa.addControl(new NavigationControl({ showCompass: false }), 'top-right')
     mapa.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-left')
 
+    // -----------------------------------------------------------------------
+    // Respaldo del mapa base.
+    //
+    // MapLibre emite 'load' recien cuando termino de cargar el ESTILO, y todo
+    // addSource/addLayer de abajo cuelga de ese evento. Si OpenFreeMap no
+    // contesta, 'load' no llega nunca: ni distritos, ni epicentro, ni sismos.
+    // Pasado el plazo se cambia a un estilo local y las capas se dibujan igual.
+    //
+    // Que 'load' llegue DESPUES del cambio no es una suposicion: Map#_render lo
+    // emite cuando `this.loaded() && !this._loaded`, y `_loaded` solo se pone
+    // en true ahi. Como el estilo remoto nunca cargo, sigue en false y el
+    // evento queda pendiente para el estilo que si cargue
+    // (maplibre-gl 6.0.0, dist/maplibre-gl-dev.mjs).
+    //
+    // El disparador es el PLAZO, no el evento 'error'. Un 404 de un sprite o de
+    // un glyph tambien emite 'error' antes de 'load', y ahi tirar abajo un mapa
+    // base que si iba a cargar seria peor que la enfermedad.
+    // -----------------------------------------------------------------------
+    const temporizadorRespaldo = window.setTimeout(() => {
+      if (estadoBaseRef.current !== 'esperando') return
+      estadoBaseRef.current = 'respaldo'
+      setErrorMapa(MENSAJES_ERROR_MAPA['mapa-base'])
+      mapa.setStyle(ESTILO_RESPALDO, { diff: false })
+    }, MS_ESPERA_MAPA_BASE)
+
+    mapa.on('error', (evento: { error?: unknown }) => {
+      // El detalle tecnico va a consola, entero, para quien depura.
+      console.error('Mapa: error de MapLibre', evento?.error)
+      setErrorMapa(mensajeDeErrorMapa(evento?.error, estadoBaseRef.current === 'listo'))
+    })
+
     mapa.on('load', () => {
+      window.clearTimeout(temporizadorRespaldo)
+      if (estadoBaseRef.current === 'esperando') estadoBaseRef.current = 'listo'
+
       // 1) Distritos en emergencia, al fondo.
       mapa.addSource(ID_FUENTE_DISTRITOS_POLIGONO, {
         type: 'geojson',
@@ -391,7 +191,15 @@ export default function Mapa({
       // radio sale directo de una propiedad del dato, y `map.on('click', capa)`
       // da el hit-testing del popup gratis. Con Markers habria que crear y
       // limpiar nodos a mano en cada refresco de la API.
-      mapa.addSource(ID_FUENTE_SISMOS, { type: 'geojson', data: sismosAGeoJson(sismos) })
+      // Se crea VACIA a proposito, no con sismosAGeoJson(sismos): este efecto solo
+      // depende de [distritos], asi que leer `sismos` aqui capturaria el valor del
+      // render en que se monto el mapa (casi siempre vacio, porque el IGP responde
+      // despues). El efecto de sincronizacion de mas abajo, que si depende de
+      // [sismos, estiloCargado], llena la fuente apenas hay datos.
+      mapa.addSource(ID_FUENTE_SISMOS, {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      })
       mapa.addLayer({
         id: ID_CAPA_REPLICAS,
         type: 'circle',
@@ -405,12 +213,45 @@ export default function Mapa({
         },
       })
 
-      // 3) Epicentro, siempre encima de todo.
+      // 3) Epicentro PRELIMINAR, debajo del revisado.
       //
-      // Es un ANILLO, no un circuloo relleno: marca la ubicacion verificada del
-      // evento principal sin competir con los circulos de magnitud ni taparlos.
-      // Asi el circulo del sismo principal (que la API tambien devuelve, con su
-      // solucion preliminar) se sigue viendo y sigue siendo clicable debajo.
+      // Es la ubicacion que publico la API y que replico la prensa, a ~7 km de
+      // la revisada. Va en gris apagado y mas chico: se muestra para que la
+      // discrepancia quede explicada, no para competir con el dato vigente.
+      mapa.addSource(ID_FUENTE_EPICENTRO_PRELIMINAR, {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'Point',
+                coordinates: [EPICENTRO_PRELIMINAR.lon, EPICENTRO_PRELIMINAR.lat],
+              },
+              properties: { nombre: 'Epicentro preliminar' },
+            },
+          ],
+        },
+      })
+      mapa.addLayer({
+        id: ID_CAPA_EPICENTRO_PRELIMINAR,
+        type: 'circle',
+        source: ID_FUENTE_EPICENTRO_PRELIMINAR,
+        paint: {
+          'circle-radius': 9,
+          'circle-color': 'rgba(0,0,0,0)',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': COLOR_EPICENTRO_PRELIMINAR,
+        },
+      })
+
+      // 4) Epicentro REVISADO, siempre encima de todo.
+      //
+      // Es un ANILLO, no un circulo relleno: marca la ubicacion autoritativa
+      // del evento principal sin competir con los circulos de magnitud ni
+      // taparlos. Asi el circulo del sismo principal que devuelve la API (con
+      // su solucion preliminar) se sigue viendo y sigue siendo clicable.
       mapa.addSource(ID_FUENTE_EPICENTRO, {
         type: 'geojson',
         data: {
@@ -462,6 +303,7 @@ export default function Mapa({
     })
 
     return () => {
+      window.clearTimeout(temporizadorRespaldo)
       popupRef.current?.remove()
       popupRef.current = null
       mapa.remove()
@@ -481,6 +323,16 @@ export default function Mapa({
     fuente?.setData(sismosAGeoJson(sismos))
   }, [sismos, estiloCargado])
 
+  // Los tres canales -datos del IGP, mapa base y lista incompleta- son
+  // independientes y pueden coexistir. Van juntos en UNA sola region viva para
+  // que un lector de pantalla los anuncie como bloque y no compitan varios
+  // `role="alert"` entre si.
+  const avisos = [
+    { clave: 'igp', texto: error },
+    { clave: 'truncado', texto: truncado ? AVISO_DATOS_TRUNCADOS : null },
+    { clave: 'mapa', texto: errorMapa },
+  ].filter((aviso): aviso is { clave: string; texto: string } => aviso.texto !== null)
+
   return (
     <div className="mapa">
       <div
@@ -496,17 +348,25 @@ export default function Mapa({
         </p>
       )}
 
-      {error && (
-        <p className="mapa__aviso mapa__aviso--error" role="alert">
-          No se pudo consultar al IGP: {error}
-        </p>
+      {avisos.length > 0 && (
+        <div className="mapa__aviso mapa__aviso--error" role="alert">
+          {avisos.map(({ clave, texto }) => (
+            <p key={clave} className="mapa__aviso__linea">
+              {texto}
+            </p>
+          ))}
+        </div>
       )}
 
       <div className="mapa__pie">
         <ul className="mapa__leyenda">
           <li>
             <span className="mapa__marca mapa__marca--epicentro" aria-hidden="true" />
-            Epicentro del sismo principal
+            Epicentro revisado (informe técnico del IGP)
+          </li>
+          <li>
+            <span className="mapa__marca mapa__marca--epicentro-preliminar" aria-hidden="true" />
+            Epicentro preliminar (solución de la API que replicó la prensa)
           </li>
           <li>
             <span className="mapa__marca mapa__marca--replica" aria-hidden="true" />

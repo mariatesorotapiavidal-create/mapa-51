@@ -3,19 +3,29 @@ import { render, screen, act, cleanup } from '@testing-library/react'
 import { DISTRITOS_GEOJSON } from '../data/distritos'
 import type { DistritosFeatureCollection, FeatureDistrito } from '../data/distritos'
 import type { Sismo } from '../lib/igp/types'
-import Mapa, {
+import Mapa from './Mapa'
+import {
+  AVISO_DATOS_TRUNCADOS,
   EPICENTRO,
+  EPICENTRO_PRELIMINAR,
   ESTILO_MAPA_URL,
+  ESTILO_RESPALDO,
   ID_CAPA_EPICENTRO,
+  ID_CAPA_EPICENTRO_PRELIMINAR,
   ID_CAPA_REPLICAS,
+  ID_FUENTE_EPICENTRO,
+  ID_FUENTE_EPICENTRO_PRELIMINAR,
   ID_FUENTE_SISMOS,
+  MENSAJES_ERROR_MAPA,
+  MS_ESPERA_MAPA_BASE,
   boundsCentradosEnEpicentro,
-  clasificarDistritos,
-  crearContenidoPopup,
-  formatearInstante,
-  radioPorMagnitud,
   sismosAGeoJson,
-} from './Mapa'
+} from './Mapa.logica'
+
+/** Forma minima de una fuente de puntos, para leerla en las aserciones. */
+interface ColeccionPuntos {
+  features: Array<{ geometry: { coordinates: [number, number] } }>
+}
 
 // ---------------------------------------------------------------------------
 // Doble de prueba de maplibre-gl.
@@ -39,6 +49,8 @@ const maplibre = vi.hoisted(() => {
     controles: Array<{ control: unknown; posicion?: string }>
     cursor: string
     removido: boolean
+    /** Estilos pedidos por setStyle, en orden. El del constructor no cuenta. */
+    estilos: unknown[]
 
     constructor(opciones: Record<string, unknown>) {
       this.opciones = opciones
@@ -48,7 +60,13 @@ const maplibre = vi.hoisted(() => {
       this.controles = []
       this.cursor = ''
       this.removido = false
+      this.estilos = []
       instancias.push(this)
+    }
+
+    setStyle(estilo: unknown): FakeMap {
+      this.estilos.push(estilo)
+      return this
     }
 
     on(tipo: string, capaOListener: unknown, listener?: unknown): FakeMap {
@@ -209,192 +227,16 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // El auto-cleanup de Testing Library solo se engancha si vitest corre con
-  // `globals: true`, y este proyecto NO lo usa. Sin este cleanup manual el DOM
-  // se acumula entre tests y los queries encuentran restos del test anterior.
+  // Redundante con el auto-cleanup que engancha `globals: true` en
+  // vite.config.ts, y a proposito: llamarlo dos veces es inocuo, pero deja el
+  // archivo sano si alguien apaga esa opcion.
   cleanup()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
-// ---------------------------------------------------------------------------
-// Logica pura
-// ---------------------------------------------------------------------------
-describe('radioPorMagnitud', () => {
-  it('crece cuando crece la magnitud', () => {
-    expect(radioPorMagnitud(3.4)).toBeLessThan(radioPorMagnitud(5.1))
-    expect(radioPorMagnitud(2)).toBeLessThan(radioPorMagnitud(3.4))
-  })
-
-  it('nunca devuelve un radio menor al minimo, ni siquiera con magnitudes muy bajas', () => {
-    expect(radioPorMagnitud(0.5)).toBe(radioPorMagnitud(-3))
-    expect(radioPorMagnitud(-3)).toBeGreaterThan(0)
-  })
-
-  it('satura en un radio maximo para que un sismo grande no tape el mapa', () => {
-    expect(radioPorMagnitud(9.5)).toBe(radioPorMagnitud(20))
-  })
-
-  it('calcula valores concretos segun la escala documentada', () => {
-    expect(radioPorMagnitud(2)).toBeCloseTo(5, 5)
-    expect(radioPorMagnitud(3.5)).toBeCloseTo(11, 5)
-    expect(radioPorMagnitud(5.1)).toBeCloseTo(17.4, 5)
-  })
-})
-
-describe('formatearInstante', () => {
-  it('lee los componentes UTC, porque normalize.ts guardo ahi la hora local peruana', () => {
-    const texto = formatearInstante(new Date(Date.UTC(2026, 6, 18, 21, 24, 34)))
-    expect(texto).toBe('18/07/2026, 21:24:34')
-  })
-})
-
-describe('sismosAGeoJson', () => {
-  it('produce una feature Point por sismo con el radio ya calculado', () => {
-    const coleccion = sismosAGeoJson([sismo({ id: 7, magnitud: 3.5 })])
-
-    expect(coleccion.type).toBe('FeatureCollection')
-    expect(coleccion.features).toHaveLength(1)
-
-    const feature = coleccion.features[0]
-    expect(feature.geometry).toEqual({ type: 'Point', coordinates: [-75.28, -12.12] })
-    expect(feature.properties.id).toBe(7)
-    expect(feature.properties.magnitud).toBe(3.5)
-    expect(feature.properties.profundidadKm).toBe(24)
-    expect(feature.properties.referencia).toBe('7 km al S de Chupaca, Chupaca - Junín')
-    expect(feature.properties.radio).toBeCloseTo(radioPorMagnitud(3.5), 5)
-    expect(feature.properties.fechaHora).toBe('18/07/2026, 21:24:34')
-  })
-
-  it('devuelve una coleccion vacia con lista vacia, para poder limpiar la capa', () => {
-    expect(sismosAGeoJson([])).toEqual({ type: 'FeatureCollection', features: [] })
-  })
-})
-
-describe('clasificarDistritos', () => {
-  it('clasifica los 7 distritos reales como poligonos, ninguno sin geometria', () => {
-    const { poligonos, puntos, sinGeometria } = clasificarDistritos(DISTRITOS_GEOJSON)
-
-    expect(poligonos).toHaveLength(7)
-    expect(puntos).toHaveLength(0)
-    expect(sinGeometria).toHaveLength(0)
-  })
-
-  it('manda a "sin geometria" las features sin geometry, sin lanzar', () => {
-    const coleccion = coleccionDistritos([
-      distritoFalso('Con poligono', {
-        type: 'Polygon',
-        coordinates: [
-          [
-            [-75.3, -12.2],
-            [-75.2, -12.2],
-            [-75.2, -12.1],
-            [-75.3, -12.2],
-          ],
-        ],
-      }),
-      distritoFalso('Sin dato', null),
-    ])
-
-    const { poligonos, sinGeometria } = clasificarDistritos(coleccion)
-
-    expect(poligonos).toHaveLength(1)
-    expect(sinGeometria.map((f) => f.properties.nombre)).toEqual(['Sin dato'])
-  })
-
-  it('separa las features que solo tienen punto', () => {
-    const coleccion = coleccionDistritos([
-      distritoFalso('Solo punto', { type: 'Point', coordinates: [-75.3, -12.2] }),
-    ])
-
-    const { poligonos, puntos, sinGeometria } = clasificarDistritos(coleccion)
-
-    expect(puntos.map((f) => f.properties.nombre)).toEqual(['Solo punto'])
-    expect(poligonos).toHaveLength(0)
-    expect(sinGeometria).toHaveLength(0)
-  })
-
-  it('clasifica por la geometria real y no por properties.disponible', () => {
-    // Regresion: distritos.ts entra el .json con `as unknown as`, asi que
-    // TypeScript no garantiza que `properties.disponible` exista. Ya paso una
-    // vez que el .json usara otro nombre y el booleano llegara `undefined`;
-    // clasificar por el habria dejado los 7 distritos sin dibujar.
-    const feature = distritoFalso('Sin la propiedad disponible', {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [-75.3, -12.2],
-          [-75.2, -12.2],
-          [-75.2, -12.1],
-          [-75.3, -12.2],
-        ],
-      ],
-    })
-    expect(feature.properties.disponible).toBeUndefined()
-
-    const { poligonos } = clasificarDistritos(coleccionDistritos([feature]))
-
-    expect(poligonos).toHaveLength(1)
-  })
-})
-
-describe('boundsCentradosEnEpicentro', () => {
-  it('devuelve un rectangulo cuyo centro es exactamente el epicentro', () => {
-    const [[oeste, sur], [este, norte]] = boundsCentradosEnEpicentro(DISTRITOS_GEOJSON)
-
-    expect((oeste + este) / 2).toBeCloseTo(EPICENTRO.lon, 10)
-    expect((sur + norte) / 2).toBeCloseTo(EPICENTRO.lat, 10)
-  })
-
-  it('contiene todos los vertices de los 7 distritos en emergencia', () => {
-    const [[oeste, sur], [este, norte]] = boundsCentradosEnEpicentro(DISTRITOS_GEOJSON)
-
-    const recorrer = (coords: unknown): void => {
-      if (Array.isArray(coords) && typeof coords[0] === 'number') {
-        const [lon, lat] = coords as [number, number]
-        expect(lon).toBeGreaterThanOrEqual(oeste)
-        expect(lon).toBeLessThanOrEqual(este)
-        expect(lat).toBeGreaterThanOrEqual(sur)
-        expect(lat).toBeLessThanOrEqual(norte)
-        return
-      }
-      for (const hijo of coords as unknown[]) recorrer(hijo)
-    }
-
-    for (const feature of DISTRITOS_GEOJSON.features) {
-      if (feature.geometry) recorrer(feature.geometry.coordinates)
-    }
-  })
-})
-
-describe('crearContenidoPopup', () => {
-  const propiedades = {
-    fechaHora: '18/07/2026, 21:24:34',
-    magnitud: 5.1,
-    profundidadKm: 24,
-    referencia: '7 km al S de Chupaca, Chupaca - Junín',
-  }
-
-  it('muestra fecha y hora, magnitud, profundidad y referencia', () => {
-    const texto = crearContenidoPopup(propiedades).textContent ?? ''
-
-    expect(texto).toContain('18/07/2026, 21:24:34')
-    expect(texto).toContain('5.1')
-    expect(texto).toContain('24')
-    expect(texto).toContain('km')
-    expect(texto).toContain('7 km al S de Chupaca, Chupaca - Junín')
-  })
-
-  it('no interpreta como HTML el texto que viene de la API del IGP', () => {
-    const contenido = crearContenidoPopup({
-      ...propiedades,
-      referencia: '<img src=x onerror="alert(1)"><script>alert(1)</script>',
-    })
-
-    expect(contenido.querySelector('script')).toBeNull()
-    expect(contenido.querySelector('img')).toBeNull()
-    expect(contenido.textContent).toContain('<script>alert(1)</script>')
-  })
-})
+// La logica pura (radios, formato, geometria, popup, traduccion de errores) se
+// prueba en Mapa.logica.test.ts, sin doble de maplibre ni DOM del componente.
 
 // ---------------------------------------------------------------------------
 // Componente
@@ -475,10 +317,15 @@ describe('<Mapa />', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/cargando/i)
   })
 
-  it('muestra el error del IGP sin romper el mapa', () => {
-    render(<Mapa sismos={[]} cargando={false} error="la API del IGP respondio con status 500" />)
+  it('muestra el error del IGP tal cual llega, sin agregarle prefijo tecnico', () => {
+    // El mensaje ya viene traducido desde useSismos. Si el componente le
+    // antepusiera algo tipo "No se pudo consultar al IGP:", la frase quedaria
+    // duplicada y volveria a sonar a consola de desarrollo.
+    const mensaje = 'El servicio de sismos del IGP no está disponible en este momento.'
+    render(<Mapa sismos={[]} cargando={false} error={mensaje} />)
 
-    expect(screen.getByRole('alert')).toHaveTextContent('status 500')
+    expect(screen.getByRole('alert')).toHaveTextContent(mensaje)
+    expect(screen.getByRole('alert').textContent).toBe(mensaje)
     expect(maplibre.instancias).toHaveLength(1)
   })
 
@@ -545,6 +392,46 @@ describe('<Mapa />', () => {
     expect(texto).toContain('7 km al S de Chupaca, Chupaca - Junín')
   })
 
+  it('dibuja los DOS epicentros: el revisado y el preliminar de la prensa', () => {
+    // La API del IGP devuelve el evento principal con su solucion preliminar,
+    // asi que su circulo YA aparece a ~7 km del anillo revisado. Ocultar el
+    // marcador preliminar no oculta la discrepancia: la deja sin explicar.
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    const revisado = mapa.fuentes.get(ID_FUENTE_EPICENTRO)?.datos as ColeccionPuntos
+    const preliminar = mapa.fuentes.get(ID_FUENTE_EPICENTRO_PRELIMINAR)?.datos as ColeccionPuntos
+
+    expect(revisado.features[0].geometry.coordinates).toEqual([EPICENTRO.lon, EPICENTRO.lat])
+    expect(preliminar.features[0].geometry.coordinates).toEqual([
+      EPICENTRO_PRELIMINAR.lon,
+      EPICENTRO_PRELIMINAR.lat,
+    ])
+  })
+
+  it('pone el epicentro revisado POR ENCIMA del preliminar y con pintado distinto', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    const ids = mapa.capas.map((capa) => capa.id)
+    expect(ids.indexOf(ID_CAPA_EPICENTRO)).toBeGreaterThan(
+      ids.indexOf(ID_CAPA_EPICENTRO_PRELIMINAR),
+    )
+
+    const revisado = mapa.getLayer(ID_CAPA_EPICENTRO)
+    const preliminar = mapa.getLayer(ID_CAPA_EPICENTRO_PRELIMINAR)
+    expect(preliminar?.paint).not.toEqual(revisado?.paint)
+  })
+
+  it('nombra los dos epicentros en la leyenda, para que se puedan distinguir', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    expect(screen.getByText(/epicentro.*revisad/i)).toBeInTheDocument()
+    expect(screen.getByText(/epicentro preliminar/i)).toBeInTheDocument()
+  })
+
   it('destruye el mapa al desmontar para no filtrar el contexto WebGL', () => {
     const { unmount } = render(<Mapa sismos={[]} cargando={false} error={null} />)
     const mapa = ultimoMapa()
@@ -552,5 +439,231 @@ describe('<Mapa />', () => {
     unmount()
 
     expect(mapa.removido).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// El mapa base no llega (A2)
+//
+// MapLibre solo emite 'load' cuando termino de cargar el ESTILO. Si
+// OpenFreeMap no responde -servicio "as-is", sin SLA, o simplemente sin señal-
+// 'load' no ocurre nunca, y con el todo `addSource`/`addLayer` que vive dentro.
+// Resultado: rectangulo gris, sin distritos y sin sismos. En una pagina sobre
+// un desastre el dato importa mas que las calles del fondo.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> cuando el mapa base no llega', () => {
+  it('no dibuja ninguna capa mientras el estilo remoto no conteste', () => {
+    vi.useFakeTimers()
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+
+    // Este es el estado que el usuario veia para siempre cuando OpenFreeMap no
+    // respondia: un rectangulo gris, sin distritos y sin sismos.
+    expect(ultimoMapa().capas).toHaveLength(0)
+  })
+
+  it('cambia al estilo local de respaldo si el estilo remoto no llega a tiempo', () => {
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    // No se emite 'load': el estilo remoto nunca contesta.
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+
+    expect(ultimoMapa().estilos).toEqual([ESTILO_RESPALDO])
+  })
+
+  it('no cambia de estilo ANTES de que se cumpla el plazo', () => {
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE - 1)
+    })
+
+    expect(ultimoMapa().estilos).toHaveLength(0)
+  })
+
+  it('dibuja distritos, sismos y epicentro sobre el estilo de respaldo', () => {
+    vi.useFakeTimers()
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+    // MapLibre emite 'load' recien cuando termina de cargar un estilo. Como el
+    // remoto nunca cargo, el evento sigue pendiente y lo dispara el respaldo.
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    expect(mapa.fuentes.has('distritos-poligonos')).toBe(true)
+    expect(mapa.fuentes.has(ID_FUENTE_SISMOS)).toBe(true)
+    expect(mapa.getLayer(ID_CAPA_REPLICAS)).toBeDefined()
+    expect(mapa.getLayer(ID_CAPA_EPICENTRO)).toBeDefined()
+    expect(mapa.fuentes.get(ID_FUENTE_SISMOS)?.datos).toEqual(sismosAGeoJson([sismo()]))
+  })
+
+  it('avisa en pantalla que el mapa base no se pudo cargar, y que los datos siguen', () => {
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(MENSAJES_ERROR_MAPA['mapa-base'])
+  })
+
+  it('NO cambia de estilo ni avisa nada si el mapa base cargo a tiempo', () => {
+    vi.useFakeTimers()
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+    cargarMapa()
+
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(ultimoMapa().estilos).toHaveLength(0)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('no deja el temporizador vivo despues de desmontar', () => {
+    vi.useFakeTimers()
+    const { unmount } = render(<Mapa sismos={[]} cargando={false} error={null} />)
+    const mapa = ultimoMapa()
+
+    unmount()
+    act(() => {
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(mapa.estilos).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Datos incompletos del IGP
+//
+// ArcGIS pagina en silencio. Pintar una lista recortada como si fuera el total
+// hace que alguien cuente los circulos del mapa y saque una conclusion falsa
+// sobre cuanta actividad hubo.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> con datos incompletos del IGP', () => {
+  it('advierte visiblemente que faltan sismos', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} truncado />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(AVISO_DATOS_TRUNCADOS)
+  })
+
+  it('dibuja igual los sismos que SI llegaron: incompleto no es inservible', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} truncado />)
+    cargarMapa()
+
+    const fuente = ultimoMapa().fuentes.get(ID_FUENTE_SISMOS)
+    expect(fuente?.datos).toEqual(sismosAGeoJson([sismo()]))
+  })
+
+  it('no advierte nada cuando la lista vino completa', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} truncado={false} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('por omision asume lista completa y no inventa una advertencia', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('convive con el error del mapa: los dos avisos se leen a la vez', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} truncado />)
+
+    act(() => {
+      ultimoMapa().emitir('error', { error: new Error('Failed to fetch style') })
+    })
+
+    const texto = screen.getByRole('alert').textContent ?? ''
+    expect(texto).toContain(AVISO_DATOS_TRUNCADOS)
+    expect(texto).toContain(MENSAJES_ERROR_MAPA['mapa-base'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Errores de MapLibre (A3)
+// ---------------------------------------------------------------------------
+describe('<Mapa /> errores de MapLibre', () => {
+  it('engancha el evento "error" del mapa', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    expect(ultimoMapa().handlers.has('error')).toBe(true)
+  })
+
+  it('muestra el fallo del mapa en pantalla, no solo en consola', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      ultimoMapa().emitir('error', { error: new Error('Failed to fetch style') })
+    })
+
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+  })
+
+  it('no filtra a pantalla el texto crudo del error de MapLibre', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      ultimoMapa().emitir('error', { error: new Error('AJAXError: Not Found (404)') })
+    })
+
+    const texto = screen.getByRole('alert').textContent ?? ''
+    expect(texto).not.toContain('AJAXError')
+    expect(texto).not.toContain('404')
+  })
+
+  it('deja el detalle tecnico del error en consola', () => {
+    const consola = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const motivo = new Error('AJAXError: Not Found (404)')
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      ultimoMapa().emitir('error', { error: motivo })
+    })
+
+    expect(consola).toHaveBeenCalledWith(expect.stringContaining('MapLibre'), motivo)
+  })
+
+  it('distingue un fallo de WebGL, que no se arregla recargando', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<Mapa sismos={[]} cargando={false} error={null} />)
+
+    act(() => {
+      ultimoMapa().emitir('error', {
+        error: new Error('Failed to initialize WebGL context'),
+      })
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/navegador/i)
+  })
+
+  it('convive con el error del IGP: los dos avisos se leen a la vez', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(
+      <Mapa
+        sismos={[]}
+        cargando={false}
+        error="El servicio de sismos del IGP no está disponible en este momento."
+      />,
+    )
+
+    act(() => {
+      ultimoMapa().emitir('error', { error: new Error('Failed to fetch style') })
+    })
+
+    const texto = screen.getByRole('alert').textContent ?? ''
+    expect(texto).toContain('servicio de sismos del IGP')
+    expect(texto).toMatch(/mapa/i)
   })
 })
