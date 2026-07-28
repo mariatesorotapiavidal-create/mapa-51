@@ -549,7 +549,7 @@ export default function Mapa({
           </li>
           <li>
             <span className="mapa__marca mapa__marca--replica" aria-hidden="true" />
-            Sismo de la secuencia (radio segun magnitud)
+            Sismo de la secuencia (radio según magnitud)
           </li>
           <li>
             <span className="mapa__marca mapa__marca--distrito" aria-hidden="true" />
