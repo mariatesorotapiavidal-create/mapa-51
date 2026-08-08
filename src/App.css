@@ -76,6 +76,31 @@
   margin-top: 0.625rem;
 }
 
+/* Rec. A: detalle tecnico plegable. Sin color nuevo; reusa los tokens de linea
+   y texto tenue para no romper la sobriedad. El <details> nativo ya es operable
+   por teclado y anunciable a lector de pantalla. */
+.cabecera__detalle {
+  margin: 1rem 0 0;
+  border-top: 1px solid var(--linea);
+}
+
+.cabecera__detalle-resumen {
+  padding: 0.625rem 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--texto-tenue);
+  cursor: pointer;
+}
+
+.cabecera__detalle-resumen:hover {
+  color: var(--texto);
+}
+
+.cabecera__detalle[open] .cabecera__revision {
+  margin-top: 0;
+}
+
 /* Cifras oficiales */
 .cifras {
   display: grid;
