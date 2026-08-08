@@ -10,6 +10,13 @@ import {
   EPICENTRO_PRELIMINAR,
   ESTILO_MAPA_URL,
   ESTILO_RESPALDO,
+  ID_CAPA_DISTRITOS_BORDE,
+  ID_CAPA_DISTRITOS_PUNTO,
+  ID_CAPA_DISTRITOS_RELLENO,
+  ID_CAPA_EPICENTRO,
+  ID_CAPA_EPICENTRO_PRELIMINAR,
+  ID_CAPA_REPLICAS,
+  ITEMS_LEYENDA,
   MENSAJES_ERROR_MAPA,
   MS_ESPERA_MAPA_BASE,
   boundsCentradosEnEpicentro,
@@ -379,5 +386,55 @@ describe('crearContenidoPopup', () => {
     expect(contenido.querySelector('script')).toBeNull()
     expect(contenido.querySelector('img')).toBeNull()
     expect(contenido.textContent).toContain('<script>alert(1)</script>')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Leyenda interactiva
+//
+// El modelo de la leyenda vive en la logica para poder afirmar aca -sin montar
+// WebGL- que cada grupo apaga EXACTAMENTE las capas que dice. Si alguien agrega
+// una capa nueva y se olvida de la leyenda, o cambia un id, esto se pone rojo.
+// ---------------------------------------------------------------------------
+describe('ITEMS_LEYENDA', () => {
+  it('lista los cuatro grupos de datos reales, en orden', () => {
+    expect(ITEMS_LEYENDA.map((item) => item.id)).toEqual([
+      'epicentro',
+      'epicentro-preliminar',
+      'sismos',
+      'distritos',
+    ])
+  })
+
+  it('cada grupo trae etiqueta, marca y al menos una capa', () => {
+    for (const item of ITEMS_LEYENDA) {
+      expect(item.etiqueta).toBeTruthy()
+      expect(item.marca).toBeTruthy()
+      expect(item.capas.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('mapea cada grupo con la capa real que monta el mapa', () => {
+    const capasPorId = Object.fromEntries(ITEMS_LEYENDA.map((item) => [item.id, item.capas]))
+    expect(capasPorId.epicentro).toContain(ID_CAPA_EPICENTRO)
+    expect(capasPorId['epicentro-preliminar']).toContain(ID_CAPA_EPICENTRO_PRELIMINAR)
+    expect(capasPorId.sismos).toContain(ID_CAPA_REPLICAS)
+  })
+
+  it('el grupo de distritos gobierna sus TRES capas a la vez', () => {
+    const distritos = ITEMS_LEYENDA.find((item) => item.id === 'distritos')
+    expect(distritos?.capas).toEqual([
+      ID_CAPA_DISTRITOS_RELLENO,
+      ID_CAPA_DISTRITOS_BORDE,
+      ID_CAPA_DISTRITOS_PUNTO,
+    ])
+  })
+
+  it('no repite ids de grupo ni de capa entre grupos', () => {
+    const ids = ITEMS_LEYENDA.map((item) => item.id)
+    expect(new Set(ids).size).toBe(ids.length)
+
+    const capas = ITEMS_LEYENDA.flatMap((item) => item.capas)
+    expect(new Set(capas).size).toBe(capas.length)
   })
 })

@@ -162,6 +162,11 @@ export const ID_FUENTE_EPICENTRO_PRELIMINAR = 'epicentro-preliminar'
 export const ID_CAPA_EPICENTRO_PRELIMINAR = 'epicentro-preliminar-anillo'
 export const ID_FUENTE_DISTRITOS_POLIGONO = 'distritos-poligonos'
 export const ID_FUENTE_DISTRITOS_PUNTO = 'distritos-puntos'
+// Un distrito se dibuja con tres capas (relleno + borde del area, y un punto
+// para los que solo tienen centroide). La leyenda las enciende y apaga juntas.
+export const ID_CAPA_DISTRITOS_RELLENO = 'distritos-relleno'
+export const ID_CAPA_DISTRITOS_BORDE = 'distritos-borde'
+export const ID_CAPA_DISTRITOS_PUNTO = 'distritos-punto'
 
 // Paleta sobria: es un mapa sobre un desastre con fallecidos, no un dashboard.
 export const COLOR_EPICENTRO = '#7f1d1d'
@@ -171,6 +176,55 @@ export const COLOR_REPLICA_RELLENO = '#b45309'
 export const COLOR_REPLICA_BORDE = '#78350f'
 export const COLOR_DISTRITO_RELLENO = '#334155'
 export const COLOR_DISTRITO_BORDE = '#1e293b'
+
+// ---------------------------------------------------------------------------
+// Leyenda interactiva
+//
+// Cada grupo de la leyenda es un interruptor que muestra u oculta SU capa (o
+// capas) del mapa con setLayoutProperty(id, 'visibility', ...). El modelo vive
+// aca -y no incrustado en el JSX- para poder afirmar en un test que cada
+// etiqueta gobierna exactamente las capas que dice, sin montar WebGL.
+//
+// La capa de reportes de MUESTRA NO esta en esta lista: es prototipo, cuelga de
+// otra prop y el componente la agrega con las constantes de src/muestra/.
+// ---------------------------------------------------------------------------
+export interface ItemLeyenda {
+  /** Id estable del grupo: sirve de key de React y de clave de su estado. */
+  id: string
+  /** Texto visible y, a la vez, nombre accesible del interruptor. */
+  etiqueta: string
+  /** Clase del cuadrito de color que acompaña al texto. */
+  marca: string
+  /** Capas de MapLibre que el grupo muestra u oculta a la vez. */
+  capas: string[]
+}
+
+export const ITEMS_LEYENDA: ItemLeyenda[] = [
+  {
+    id: 'epicentro',
+    etiqueta: 'Epicentro revisado (informe técnico del IGP)',
+    marca: 'mapa__marca--epicentro',
+    capas: [ID_CAPA_EPICENTRO],
+  },
+  {
+    id: 'epicentro-preliminar',
+    etiqueta: 'Epicentro preliminar (solución de la API que replicó la prensa)',
+    marca: 'mapa__marca--epicentro-preliminar',
+    capas: [ID_CAPA_EPICENTRO_PRELIMINAR],
+  },
+  {
+    id: 'sismos',
+    etiqueta: 'Sismo de la secuencia (radio según magnitud)',
+    marca: 'mapa__marca--replica',
+    capas: [ID_CAPA_REPLICAS],
+  },
+  {
+    id: 'distritos',
+    etiqueta: 'Distrito en estado de emergencia',
+    marca: 'mapa__marca--distrito',
+    capas: [ID_CAPA_DISTRITOS_RELLENO, ID_CAPA_DISTRITOS_BORDE, ID_CAPA_DISTRITOS_PUNTO],
+  },
+]
 
 /**
  * Aviso de lista incompleta de sismos.

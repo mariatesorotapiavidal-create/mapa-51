@@ -23,6 +23,9 @@ import {
   EPICENTRO_PRELIMINAR,
   ESTILO_MAPA_URL,
   ESTILO_RESPALDO,
+  ID_CAPA_DISTRITOS_BORDE,
+  ID_CAPA_DISTRITOS_PUNTO,
+  ID_CAPA_DISTRITOS_RELLENO,
   ID_CAPA_EPICENTRO,
   ID_CAPA_EPICENTRO_PRELIMINAR,
   ID_CAPA_REPLICAS,
@@ -31,6 +34,7 @@ import {
   ID_FUENTE_EPICENTRO,
   ID_FUENTE_EPICENTRO_PRELIMINAR,
   ID_FUENTE_SISMOS,
+  ITEMS_LEYENDA,
   MENSAJES_ERROR_MAPA,
   MS_ESPERA_MAPA_BASE,
   ZOOM_INICIAL,
@@ -40,7 +44,7 @@ import {
   mensajeDeErrorMapa,
   sismosAGeoJson,
 } from './Mapa.logica'
-import type { ColeccionSismos, PropiedadesPopup } from './Mapa.logica'
+import type { ColeccionSismos, ItemLeyenda, PropiedadesPopup } from './Mapa.logica'
 // PROTOTIPO desechable. Todo lo que venga de ../muestra son datos INVENTADOS:
 // existen para poder mirar como se veria el mapa con puntos que llevan foto,
 // antes de construir la capa colaborativa real. Ver src/muestra/reportes.muestra.ts.
@@ -170,13 +174,13 @@ function montarCapasDeDatos(
     features: poligonos,
   })
   agregarCapa({
-    id: 'distritos-relleno',
+    id: ID_CAPA_DISTRITOS_RELLENO,
     type: 'fill',
     source: ID_FUENTE_DISTRITOS_POLIGONO,
     paint: { 'fill-color': COLOR_DISTRITO_RELLENO, 'fill-opacity': 0.14 },
   })
   agregarCapa({
-    id: 'distritos-borde',
+    id: ID_CAPA_DISTRITOS_BORDE,
     type: 'line',
     source: ID_FUENTE_DISTRITOS_POLIGONO,
     paint: { 'line-color': COLOR_DISTRITO_BORDE, 'line-width': 1.4, 'line-opacity': 0.75 },
@@ -186,7 +190,7 @@ function montarCapasDeDatos(
   // inventada. Si la lista viene vacia la capa simplemente no pinta nada.
   agregarFuente(ID_FUENTE_DISTRITOS_PUNTO, { type: 'FeatureCollection', features: puntos })
   agregarCapa({
-    id: 'distritos-punto',
+    id: ID_CAPA_DISTRITOS_PUNTO,
     type: 'circle',
     source: ID_FUENTE_DISTRITOS_PUNTO,
     paint: {
@@ -322,8 +326,34 @@ export default function Mapa({
    */
   const [montajes, setMontajes] = useState(0)
   const [errorMapa, setErrorMapa] = useState<string | null>(null)
+  /**
+   * Grupos de la leyenda que el usuario apago. Se guarda "lo oculto" y no "lo
+   * visible" para que el estado por defecto -objeto vacio- signifique "todo se
+   * ve", sin tener que sembrar una entrada por grupo.
+   */
+  const [ocultos, setOcultos] = useState<Record<string, boolean>>({})
 
   const clasificados = useMemo(() => clasificarDistritos(distritos), [distritos])
+
+  // La leyenda del prototipo se agrega al final SOLO con el interruptor
+  // encendido: su capa vive tras la misma prop, y ofrecer apagar algo que no
+  // esta montado no tendria sentido.
+  const itemsLeyenda = useMemo<ItemLeyenda[]>(() => {
+    if (!mostrarReportesMuestra) return ITEMS_LEYENDA
+    return [
+      ...ITEMS_LEYENDA,
+      {
+        id: 'reportes-muestra',
+        etiqueta: ETIQUETA_MUESTRA,
+        marca: 'mapa__marca--muestra',
+        capas: [ID_CAPA_REPORTES_MUESTRA],
+      },
+    ]
+  }, [mostrarReportesMuestra])
+
+  const alternarGrupo = (id: string): void => {
+    setOcultos((previo) => ({ ...previo, [id]: !previo[id] }))
+  }
 
   // Montaje del mapa. Solo depende de `distritos` porque cambiar la geometria
   // implica reconstruir las capas base; los sismos se sincronizan aparte.
@@ -489,6 +519,25 @@ export default function Mapa({
     fuente?.setData(sismosAGeoJson(sismos))
   }, [sismos, montajes])
 
+  // Aplica en el mapa lo que dice la leyenda. Depende de `montajes` para volver
+  // a aplicarlo cada vez que las capas se reponen tras un cambio de estilo:
+  // setStyle las recrea SIEMPRE visibles, asi que sin esto un grupo que el
+  // usuario habia apagado reaparaceria al caer al mapa de respaldo.
+  useEffect(() => {
+    const mapa = mapaRef.current
+    if (!mapa || montajes === 0) return
+
+    for (const item of itemsLeyenda) {
+      const visibilidad = ocultos[item.id] ? 'none' : 'visible'
+      for (const capa of item.capas) {
+        // La capa puede no existir aun (o ya no existir) en pleno cambio de
+        // estilo; setLayoutProperty lanzaria. Se consulta antes, como en el
+        // resto del componente.
+        if (mapa.getLayer(capa)) mapa.setLayoutProperty(capa, 'visibility', visibilidad)
+      }
+    }
+  }, [ocultos, montajes, itemsLeyenda])
+
   // Los tres canales -datos del IGP, mapa base y lista incompleta- son
   // independientes y pueden coexistir. Van juntos en UNA sola region viva para
   // que un lector de pantalla los anuncie como bloque y no compitan varios
@@ -537,32 +586,35 @@ export default function Mapa({
         </div>
       )}
 
+      {/*
+        Leyenda interactiva: cada grupo es una casilla que muestra u oculta su
+        capa en el mapa. Es un <label> con checkbox nativo -no un div con
+        onClick- para que sea operable por teclado y el lector de pantalla lo
+        anuncie como "casilla, marcada/desmarcada" sin ARIA extra. El cuadrito
+        de color es decorativo (aria-hidden): quien no ve el color igual tiene
+        el texto. El grupo de MUESTRA, si esta, sigue declarandose ficticio aca
+        -tercer lugar, tras el banner y la imagen- y ademas se puede apagar.
+      */}
       <div className="mapa__pie">
         <ul className="mapa__leyenda">
-          <li>
-            <span className="mapa__marca mapa__marca--epicentro" aria-hidden="true" />
-            Epicentro revisado (informe técnico del IGP)
-          </li>
-          <li>
-            <span className="mapa__marca mapa__marca--epicentro-preliminar" aria-hidden="true" />
-            Epicentro preliminar (solución de la API que replicó la prensa)
-          </li>
-          <li>
-            <span className="mapa__marca mapa__marca--replica" aria-hidden="true" />
-            Sismo de la secuencia (radio según magnitud)
-          </li>
-          <li>
-            <span className="mapa__marca mapa__marca--distrito" aria-hidden="true" />
-            Distrito en estado de emergencia
-          </li>
-          {/* PROTOTIPO: la leyenda tambien lo declara ficticio. Es el tercer
-              lugar donde se dice, despues del banner y de la propia imagen. */}
-          {mostrarReportesMuestra && (
-            <li>
-              <span className="mapa__marca mapa__marca--muestra" aria-hidden="true" />
-              {ETIQUETA_MUESTRA}
+          {itemsLeyenda.map((item) => (
+            <li key={item.id}>
+              <label
+                className={`mapa__leyenda-toggle${
+                  ocultos[item.id] ? ' mapa__leyenda-toggle--oculto' : ''
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="mapa__leyenda-casilla"
+                  checked={!ocultos[item.id]}
+                  onChange={() => alternarGrupo(item.id)}
+                />
+                <span className={`mapa__marca ${item.marca}`} aria-hidden="true" />
+                {item.etiqueta}
+              </label>
             </li>
-          )}
+          ))}
         </ul>
       </div>
 

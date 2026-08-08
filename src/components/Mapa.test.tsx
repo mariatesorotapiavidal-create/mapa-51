@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, act, cleanup } from '@testing-library/react'
+import { render, screen, act, cleanup, fireEvent } from '@testing-library/react'
 import { DISTRITOS_GEOJSON } from '../data/distritos'
 import type { DistritosFeatureCollection, FeatureDistrito } from '../data/distritos'
 import type { Sismo } from '../lib/igp/types'
@@ -18,6 +18,9 @@ import {
   EPICENTRO_PRELIMINAR,
   ESTILO_MAPA_URL,
   ESTILO_RESPALDO,
+  ID_CAPA_DISTRITOS_BORDE,
+  ID_CAPA_DISTRITOS_PUNTO,
+  ID_CAPA_DISTRITOS_RELLENO,
   ID_CAPA_EPICENTRO,
   ID_CAPA_EPICENTRO_PRELIMINAR,
   ID_CAPA_REPLICAS,
@@ -64,6 +67,8 @@ const maplibre = vi.hoisted(() => {
     type: string
     source: string
     paint?: Record<string, unknown>
+    /** Propiedades de layout que el componente fija con setLayoutProperty. */
+    layout?: Record<string, unknown>
   }
 
   class FakeMap {
@@ -150,6 +155,16 @@ const maplibre = vi.hoisted(() => {
 
     getLayer(id: string) {
       return this.capas.find((capa) => capa.id === id)
+    }
+
+    // MapLibre real LANZA si la capa no existe. El componente siempre consulta
+    // getLayer antes de llamar, asi que replicamos ese contrato para que un
+    // olvido se note en el test en vez de pasar en silencio.
+    setLayoutProperty(id: string, propiedad: string, valor: unknown): FakeMap {
+      const capa = this.getLayer(id)
+      if (!capa) throw new Error(`Layer "${id}" does not exist in the map's style.`)
+      capa.layout = { ...(capa.layout ?? {}), [propiedad]: valor }
+      return this
     }
 
     addControl(control: unknown, posicion?: string): FakeMap {
@@ -537,6 +552,105 @@ describe('<Mapa />', () => {
     unmount()
 
     expect(mapa.removido).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Leyenda interactiva
+//
+// Cada grupo de la leyenda es una casilla operable por teclado y anunciada por
+// el lector de pantalla ("Sismo de la secuencia, casilla, marcada"): marcada =
+// capa visible, desmarcada = capa oculta via setLayoutProperty. La eleccion
+// tiene que sobrevivir a un cambio de estilo, porque setStyle recrea las capas
+// siempre visibles.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> leyenda interactiva', () => {
+  it('presenta cada grupo como una casilla marcada por defecto', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+
+    const casillas = screen.getAllByRole('checkbox')
+    expect(casillas).toHaveLength(4)
+    for (const casilla of casillas) expect(casilla).toBeChecked()
+  })
+
+  it('la casilla lleva por nombre accesible la etiqueta de su grupo', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+
+    expect(screen.getByRole('checkbox', { name: /sismo de la secuencia/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: /distrito en estado de emergencia/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('deja todas las capas visibles mientras nadie toca la leyenda', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    const mapa = ultimoMapa()
+    expect(mapa.getLayer(ID_CAPA_REPLICAS)?.layout?.visibility).toBe('visible')
+    expect(mapa.getLayer(ID_CAPA_EPICENTRO)?.layout?.visibility).toBe('visible')
+  })
+
+  it('al desmarcar un grupo oculta su capa en el mapa', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    const casilla = screen.getByRole('checkbox', { name: /sismo de la secuencia/i })
+    fireEvent.click(casilla)
+
+    expect(casilla).not.toBeChecked()
+    expect(ultimoMapa().getLayer(ID_CAPA_REPLICAS)?.layout?.visibility).toBe('none')
+  })
+
+  it('al volver a marcarlo lo vuelve a mostrar', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    const casilla = screen.getByRole('checkbox', { name: /sismo de la secuencia/i })
+    fireEvent.click(casilla)
+    fireEvent.click(casilla)
+
+    expect(casilla).toBeChecked()
+    expect(ultimoMapa().getLayer(ID_CAPA_REPLICAS)?.layout?.visibility).toBe('visible')
+  })
+
+  it('el grupo de distritos apaga sus TRES capas de una sola vez', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarMapa()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /distrito en estado de emergencia/i }))
+
+    const mapa = ultimoMapa()
+    for (const id of [ID_CAPA_DISTRITOS_RELLENO, ID_CAPA_DISTRITOS_BORDE, ID_CAPA_DISTRITOS_PUNTO]) {
+      expect(mapa.getLayer(id)?.layout?.visibility).toBe('none')
+    }
+  })
+
+  it('mantiene un grupo oculto tras caer al mapa de respaldo', () => {
+    // setStyle destruye y recrea las capas SIEMPRE visibles. Sin re-aplicar la
+    // eleccion, un grupo que el usuario apago reaparaceria al cambiar de estilo.
+    vi.useFakeTimers()
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} mostrarReportesMuestra={false} />)
+    cargarSoloElEstilo()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /sismo de la secuencia/i }))
+    expect(ultimoMapa().getLayer(ID_CAPA_REPLICAS)?.layout?.visibility).toBe('none')
+
+    act(() => {
+      vi.advanceTimersByTime(MS_ESPERA_MAPA_BASE)
+    })
+    cargarSoloElEstilo()
+
+    const capa = ultimoMapa().getLayer(ID_CAPA_REPLICAS)
+    expect(capa).toBeDefined()
+    expect(capa?.layout?.visibility).toBe('none')
+  })
+
+  it('con el prototipo encendido, la capa de muestra tambien es una casilla', () => {
+    render(<Mapa sismos={[]} cargando={false} error={null} mostrarReportesMuestra />)
+
+    expect(screen.getAllByRole('checkbox')).toHaveLength(5)
+    expect(screen.getByRole('checkbox', { name: /reporte de muestra/i })).toBeChecked()
   })
 })
 

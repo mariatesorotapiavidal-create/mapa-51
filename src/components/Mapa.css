@@ -108,8 +108,36 @@
 
 .mapa__leyenda li {
   display: flex;
+}
+
+/* Cada grupo es un interruptor: label + checkbox nativo. El label ocupa toda
+   la fila para que el area clicable sea generosa (dedo en movil). */
+.mapa__leyenda-toggle {
+  display: flex;
   align-items: center;
   gap: 0.5rem;
+  cursor: pointer;
+  /* Alternar rapido no debe seleccionar el texto de la etiqueta. */
+  user-select: none;
+}
+
+.mapa__leyenda-casilla {
+  flex: none;
+  margin: 0;
+  /* Gris oscuro, NO un acento nuevo: el unico acento cromatico sigue reservado
+     al aviso de secuencia activa. */
+  accent-color: var(--texto-fuerte);
+  cursor: pointer;
+}
+
+/* Grupo apagado: texto y marca atenuados para que se lea de un vistazo que esa
+   capa no esta en el mapa, sin introducir ningun color. */
+.mapa__leyenda-toggle--oculto {
+  color: var(--texto-tenue);
+}
+
+.mapa__leyenda-toggle--oculto .mapa__marca {
+  opacity: 0.4;
 }
 
 .mapa__marca {
