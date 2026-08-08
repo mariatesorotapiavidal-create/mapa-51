@@ -147,6 +147,9 @@ export interface CifraMostrada {
   /** Cantidad y unidad SIEMPRE juntas: nunca se renderiza el numero solo. */
   valor: string
   etiqueta: string
+  /** Fecha de corte (DD/MM/AAAA) que viaja DENTRO de la tarjeta (Rec. B): una
+   * cifra sin su corte es informacion defectuosa y no puede quedar separada. */
+  corte: string
 }
 
 /**
@@ -158,12 +161,23 @@ export interface CifraMostrada {
  * Junin, otro ambito y otra severidad). Una cifra sin fuente no se pinta.
  */
 export const CIFRAS_VICTIMAS: readonly CifraMostrada[] = [
-  { clave: 'fallecidos', valor: formatearCifra(VICTIMAS.fallecidos), etiqueta: 'fallecidas' },
-  { clave: 'heridos', valor: formatearCifra(VICTIMAS.heridos), etiqueta: 'heridas' },
+  {
+    clave: 'fallecidos',
+    valor: formatearCifra(VICTIMAS.fallecidos),
+    etiqueta: 'fallecidas',
+    corte: formatearFechaIso(VICTIMAS.fallecidos.fechaCorteLocal),
+  },
+  {
+    clave: 'heridos',
+    valor: formatearCifra(VICTIMAS.heridos),
+    etiqueta: 'heridas',
+    corte: formatearFechaIso(VICTIMAS.heridos.fechaCorteLocal),
+  },
   {
     clave: 'damnificados',
     valor: formatearCifra(VICTIMAS.damnificados),
     etiqueta: 'damnificadas',
+    corte: formatearFechaIso(VICTIMAS.damnificados.fechaCorteLocal),
   },
 ]
 

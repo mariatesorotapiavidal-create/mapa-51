@@ -142,6 +142,22 @@ describe('formatearCifra', () => {
   })
 })
 
+describe('CIFRAS_VICTIMAS', () => {
+  it('cada cifra lleva su propia fecha de corte dentro, en formato DD/MM/AAAA', () => {
+    // Rec. B del tercer reporte: el corte viaja DENTRO de la tarjeta, nunca
+    // separado de su cifra. Cada item debe exponer su `corte` ya formateado.
+    for (const cifra of CIFRAS_VICTIMAS) {
+      expect(cifra.corte).toMatch(/^\d{2}\/\d{2}\/\d{4}$/)
+    }
+  })
+
+  it('el corte de cada cifra sale de SU fechaCorteLocal, no de un valor a mano', () => {
+    const fallecidos = CIFRAS_VICTIMAS.find((cifra) => cifra.clave === 'fallecidos')
+    expect(fallecidos?.corte).toBe(formatearFechaIso(VICTIMAS.fallecidos.fechaCorteLocal))
+    expect(fallecidos?.corte).toBe('27/07/2026')
+  })
+})
+
 describe('totalEventosSecuencia', () => {
   it('suma los eventos reportados por el IGP en la zona de Chupaca al corte', () => {
     // Eran 11 hasta que evento.ts corrigio el snapshot: faltaba el segundo

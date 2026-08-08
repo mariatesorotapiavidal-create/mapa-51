@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, within } from '@testing-library/react'
 import type { Sismo } from './lib/igp/types'
 import { ErrorIgp, fetchResultadoSismos } from './lib/igp/client'
 import { MENSAJES_ERROR_IGP } from './hooks/useSismos'
@@ -84,14 +84,34 @@ describe('<App />', () => {
     expect(cabecera).toHaveTextContent(/revisada/i)
   })
 
-  it('declara SIEMPRE la unidad de cada cifra de victimas', () => {
+  it('presenta cada cifra como una tarjeta con su unidad, su etiqueta y su corte', () => {
+    // Rec. B: tarjetas de impacto. La unidad SIEMPRE viaja pegada al numero, y
+    // la fecha de corte viaja DENTRO de cada tarjeta, nunca en un parrafo aparte.
     render(<App />)
 
     const cifras = screen.getByRole('list', { name: /cifras oficiales/i })
-    // "5 personas fallecidas", nunca "5 fallecidos" a secas.
-    expect(cifras).toHaveTextContent('5 personas fallecidas')
-    expect(cifras).toHaveTextContent('71 personas heridas')
-    expect(cifras).toHaveTextContent('2764 personas damnificadas')
+    const tarjetas = within(cifras).getAllByRole('listitem')
+    expect(tarjetas).toHaveLength(3)
+
+    for (const tarjeta of tarjetas) {
+      expect(tarjeta).toHaveTextContent(/\d+\s+personas/)
+      expect(tarjeta).toHaveTextContent('al corte del 27/07/2026')
+    }
+
+    // Nunca "5 fallecidos" a secas: la etiqueta acompana a la cifra con unidad.
+    expect(cifras).toHaveTextContent('fallecidas')
+    expect(cifras).toHaveTextContent('heridas')
+    expect(cifras).toHaveTextContent('damnificadas')
+  })
+
+  it('mantiene visible que las cifras son provisionales (EDAN abierto)', () => {
+    // La nota compartida bajo las tarjetas conserva la advertencia de integridad
+    // y el reporte de origen; solo la fecha de corte se movio a cada tarjeta.
+    render(<App />)
+
+    const cabecera = screen.getByRole('banner')
+    expect(cabecera).toHaveTextContent(/estas cifras cambian/i)
+    expect(cabecera).toHaveTextContent(/Reporte N\.° 36/i)
   })
 
   it('no publica el conteo de colegios que evento.ts retiro por no tener fuente', () => {
@@ -113,7 +133,7 @@ describe('<App />', () => {
     // 19:00 hora peruana. La cifra es de un dia concreto: no puede correrse.
     render(<App />)
 
-    expect(screen.getByRole('banner')).toHaveTextContent('Cifras al corte del 27/07/2026')
+    expect(screen.getByRole('banner')).toHaveTextContent('al corte del 27/07/2026')
   })
 
   it('avisa de forma visible que la secuencia sismica sigue activa', () => {

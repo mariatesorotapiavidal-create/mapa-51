@@ -10,7 +10,6 @@ import {
 import {
   CIFRAS_VICTIMAS,
   describirProfundidadReplicas,
-  fechaDeCorte,
   fechaDeCorteSecuencia,
   formatearFechaIso,
   totalEventosSecuencia,
@@ -24,7 +23,6 @@ function App() {
   const { sismos, cargando, error, truncado } = useSismos()
 
   const decretos = [...new Set(DISTRITOS_EMERGENCIA.map((d) => d.decreto))]
-  const corte = fechaDeCorte()
 
   return (
     <div className="app">
@@ -67,17 +65,21 @@ function App() {
           </a>
         </p>
 
+        {/* Rec. B del tercer reporte: cifras como tarjetas de impacto. La fecha de
+            corte viaja DENTRO de cada tarjeta; nunca se separa de su cifra. */}
         <ul className="cifras" aria-label="Cifras oficiales del evento">
-          {CIFRAS_VICTIMAS.map(({ clave, valor, etiqueta }) => (
+          {CIFRAS_VICTIMAS.map(({ clave, valor, etiqueta, corte }) => (
             <li key={clave} className="cifras__item">
-              <span className="cifras__valor">{valor}</span> <span>{etiqueta}</span>
+              <span className="cifras__valor">{valor}</span>
+              <span className="cifras__etiqueta">{etiqueta}</span>
+              <span className="cifras__corte">al corte del {corte}</span>
             </li>
           ))}
         </ul>
 
-        <p className="cabecera__corte">
-          Cifras al corte del {corte} ({VICTIMAS.damnificados.reporte}). El EDAN seguía abierto
-          a esa fecha: estas cifras cambian.
+        <p className="cifras__nota">
+          El EDAN seguía abierto a esa fecha: estas cifras cambian (
+          {VICTIMAS.damnificados.reporte}).
         </p>
 
         <p className="aviso-activo" role="note">
