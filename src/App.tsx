@@ -58,15 +58,6 @@ function App() {
           </div>
         </dl>
 
-        <p className="cabecera__revision">
-          Valores de la solución <strong>revisada</strong> del informe técnico del IGP. La
-          solución preliminar de la API (M 5.1, 24 km), que replicó la prensa, sigue publicada
-          y por eso los sismos del mapa conservan magnitudes preliminares.{' '}
-          <a href={URL_INFORME_IGP} target="_blank" rel="noreferrer">
-            Informe técnico del IGP
-          </a>
-        </p>
-
         <ul className="cifras" aria-label="Cifras oficiales del evento">
           {CIFRAS_VICTIMAS.map(({ clave, valor, etiqueta }) => (
             <li key={clave} className="cifras__item">
@@ -75,10 +66,26 @@ function App() {
           ))}
         </ul>
 
-        <p className="cabecera__corte">
-          Cifras al corte del {corte} ({VICTIMAS.damnificados.reporte}). El EDAN seguía abierto
-          a esa fecha: estas cifras cambian.
-        </p>
+        {/* Rec. A del tercer reporte: los dos parrafos de contexto pasan a un
+            bloque expandible para que el mapa entre antes en la primera pantalla
+            en movil, sin ocultar ninguna advertencia de integridad (siguen en el DOM). */}
+        <details className="cabecera__detalle">
+          <summary className="cabecera__detalle-resumen">Ver detalle técnico</summary>
+
+          <p className="cabecera__revision">
+            Valores de la solución <strong>revisada</strong> del informe técnico del IGP. La
+            solución preliminar de la API (M 5.1, 24 km), que replicó la prensa, sigue publicada
+            y por eso los sismos del mapa conservan magnitudes preliminares.{' '}
+            <a href={URL_INFORME_IGP} target="_blank" rel="noreferrer">
+              Informe técnico del IGP
+            </a>
+          </p>
+
+          <p className="cabecera__corte">
+            Cifras al corte del {corte} ({VICTIMAS.damnificados.reporte}). El EDAN seguía abierto
+            a esa fecha: estas cifras cambian.
+          </p>
+        </details>
 
         <p className="aviso-activo" role="note">
           La secuencia sísmica <strong>sigue activa</strong>: {totalEventosSecuencia()} sismos
