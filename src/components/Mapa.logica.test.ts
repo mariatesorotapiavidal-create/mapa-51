@@ -12,15 +12,20 @@ import {
   ESTILO_RESPALDO,
   MENSAJES_ERROR_MAPA,
   MS_ESPERA_MAPA_BASE,
+  RANGOS_TEMPORALES,
+  RANGO_TEMPORAL_INICIAL,
   boundsCentradosEnEpicentro,
   clasificarDistritos,
   clasificarErrorMapa,
   crearContenidoPopup,
+  filtrarSismosPorRango,
   formatearInstante,
   mensajeDeErrorMapa,
   radioPorMagnitud,
+  resumenFiltro,
   sismosAGeoJson,
 } from './Mapa.logica'
+import type { RangoTemporal } from './Mapa.logica'
 
 // ---------------------------------------------------------------------------
 // Datos de apoyo
@@ -379,5 +384,128 @@ describe('crearContenidoPopup', () => {
     expect(contenido.querySelector('script')).toBeNull()
     expect(contenido.querySelector('img')).toBeNull()
     expect(contenido.textContent).toContain('<script>alert(1)</script>')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Filtro temporal de la secuencia
+// ---------------------------------------------------------------------------
+
+// Reloj de referencia fijo para las pruebas: medianoche del 28/07/2026 en hora
+// peruana, escrita con la MISMA convencion que normalize.ts (la hora local va
+// en los componentes UTC del Date). Todos los sismos de abajo se ubican
+// respecto de este instante.
+const AHORA = new Date(Date.UTC(2026, 6, 28, 0, 0, 0))
+
+/** Un sismo cuyo instante esta a `horas` hacia atras (o adelante, si es <0) de AHORA. */
+function sismoHace(horas: number, id: number): Sismo {
+  return sismo({ id, instante: new Date(AHORA.getTime() - horas * 3_600_000) })
+}
+
+describe('RANGOS_TEMPORALES', () => {
+  it('ofrece exactamente 24 h, 7 días y todo, en ese orden', () => {
+    expect(RANGOS_TEMPORALES.map((opcion) => opcion.valor)).toEqual(['24h', '7d', 'todo'])
+  })
+
+  it('solo "todo" no tiene límite; los demás cuentan horas hacia atrás', () => {
+    const todo = RANGOS_TEMPORALES.find((opcion) => opcion.valor === 'todo')
+    expect(todo?.horas).toBeNull()
+    expect(RANGOS_TEMPORALES.find((opcion) => opcion.valor === '24h')?.horas).toBe(24)
+    expect(RANGOS_TEMPORALES.find((opcion) => opcion.valor === '7d')?.horas).toBe(24 * 7)
+  })
+
+  it('etiqueta cada opción en español y sin jerga', () => {
+    for (const opcion of RANGOS_TEMPORALES) {
+      expect(opcion.etiqueta).not.toMatch(/filter|range|last|days|hours|todo:/i)
+      expect(opcion.etiqueta.length).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('RANGO_TEMPORAL_INICIAL', () => {
+  it('arranca en "todo" para no pintar un mapa vacío en el primer render', () => {
+    // La referencia es el reloj real y el evento es de julio: cualquier rango
+    // acotado mostraria cero sismos al abrir la pagina, y eso se lee como roto.
+    expect(RANGO_TEMPORAL_INICIAL).toBe('todo')
+  })
+})
+
+describe('filtrarSismosPorRango', () => {
+  it('con "todo" devuelve la lista intacta, sin mirar la fecha', () => {
+    const sismos = [sismoHace(1, 1), sismoHace(240, 2), sismoHace(24 * 30, 3)]
+    expect(filtrarSismosPorRango(sismos, 'todo', AHORA)).toBe(sismos)
+  })
+
+  it('con "24h" deja solo los de las últimas 24 horas', () => {
+    const dentro = sismoHace(1, 1)
+    const justoAlBorde = sismoHace(24, 2)
+    const fuera = sismoHace(25, 3)
+
+    const visibles = filtrarSismosPorRango([dentro, justoAlBorde, fuera], '24h', AHORA)
+
+    expect(visibles.map((s) => s.id)).toEqual([1, 2])
+  })
+
+  it('con "7d" incluye lo de la última semana y descarta lo más viejo', () => {
+    const hace2Dias = sismoHace(48, 1)
+    const hace6Dias = sismoHace(24 * 6, 2)
+    const hace10Dias = sismoHace(24 * 10, 3)
+
+    const visibles = filtrarSismosPorRango([hace2Dias, hace6Dias, hace10Dias], '7d', AHORA)
+
+    expect(visibles.map((s) => s.id)).toEqual([1, 2])
+  })
+
+  it('no incluye sismos posteriores a la referencia', () => {
+    // No deberia pasar con datos reales, pero "últimas 24 h" es una ventana con
+    // dos bordes: un evento en el futuro no cae dentro de ella.
+    const futuro = sismoHace(-2, 1)
+    const reciente = sismoHace(3, 2)
+
+    const visibles = filtrarSismosPorRango([futuro, reciente], '24h', AHORA)
+
+    expect(visibles.map((s) => s.id)).toEqual([2])
+  })
+
+  it('devuelve una lista vacía si nada cae en el rango, sin lanzar', () => {
+    const viejos = [sismoHace(24 * 20, 1), sismoHace(24 * 40, 2)]
+    expect(filtrarSismosPorRango(viejos, '24h', AHORA)).toEqual([])
+  })
+
+  it('no muta la lista original', () => {
+    const sismos = [sismoHace(1, 1), sismoHace(240, 2)]
+    filtrarSismosPorRango(sismos, '24h', AHORA)
+    expect(sismos).toHaveLength(2)
+  })
+
+  it('es robusto ante un rango desconocido: devuelve todo en vez de vaciar el mapa', () => {
+    const sismos = [sismoHace(1, 1), sismoHace(24 * 40, 2)]
+    expect(filtrarSismosPorRango(sismos, 'otro' as RangoTemporal, AHORA)).toBe(sismos)
+  })
+})
+
+describe('resumenFiltro', () => {
+  it('con "todo" anuncia el total de la secuencia', () => {
+    expect(resumenFiltro(30, 30, 'todo')).toContain('30')
+  })
+
+  it('cuando un rango deja cero, lo dice en vez de callar un mapa vacío', () => {
+    const texto = resumenFiltro(0, 30, '24h')
+    expect(texto).toMatch(/no hay/i)
+    expect(texto).toContain('últimas 24 h')
+  })
+
+  it('cuando hay algunos, anuncia cuántos de cuántos', () => {
+    const texto = resumenFiltro(4, 30, '7d')
+    expect(texto).toContain('4')
+    expect(texto).toContain('30')
+    expect(texto).toContain('últimos 7 días')
+  })
+
+  it('concuerda el género de la etiqueta en los dos rangos acotados', () => {
+    // "en las últimos 7 días" seria el error a evitar: por eso la etiqueta va
+    // entre paréntesis y sin artículo pegado.
+    expect(resumenFiltro(0, 5, '24h')).not.toMatch(/los últimas|las últimos/i)
+    expect(resumenFiltro(0, 5, '7d')).not.toMatch(/los últimas|las últimos/i)
   })
 })

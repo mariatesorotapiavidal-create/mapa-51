@@ -315,6 +315,113 @@ export function sismosAGeoJson(sismos: Sismo[]): ColeccionSismos {
 }
 
 // ---------------------------------------------------------------------------
+// Filtro temporal de la secuencia
+//
+// La secuencia sismica tiene decenas de eventos repartidos en dias. Poder
+// acotar el mapa a "las ultimas 24 h" o "los ultimos 7 dias" ayuda a leer que
+// tan reciente es la actividad sin tener que contar circulos a ojo.
+//
+// El filtro se aplica ANTES de sismosAGeoJson: la capa recibe ya solo los
+// sismos que le tocan, en vez de esconder features con una expresion de
+// MapLibre. Asi la logica es JS puro y testeable, y el popup nunca puede abrir
+// un sismo que no esta a la vista.
+// ---------------------------------------------------------------------------
+
+/** Los tres rangos que ofrece el filtro temporal. */
+export type RangoTemporal = '24h' | '7d' | 'todo'
+
+/** Milisegundos en una hora. */
+const MS_POR_HORA = 3_600_000
+
+export interface OpcionRango {
+  valor: RangoTemporal
+  /** Texto del control, en español y sin jerga. */
+  etiqueta: string
+  /**
+   * Cuántas horas hacia atrás abarca el rango desde el instante de referencia.
+   * `null` = sin límite: muestra toda la secuencia.
+   */
+  horas: number | null
+}
+
+/**
+ * Opciones del filtro EN ORDEN, de la más restrictiva a "Todo". Es el orden en
+ * que se pintan y en que las recorre el teclado: primero lo específico, al
+ * final el escape que devuelve la secuencia completa.
+ */
+export const RANGOS_TEMPORALES: readonly OpcionRango[] = [
+  { valor: '24h', etiqueta: 'Últimas 24 h', horas: 24 },
+  { valor: '7d', etiqueta: 'Últimos 7 días', horas: 24 * 7 },
+  { valor: 'todo', etiqueta: 'Todo', horas: null },
+]
+
+/**
+ * Rango con el que arranca la página: TODO, el menos restrictivo.
+ *
+ * Se elige a propósito para que el primer render muestre la secuencia entera.
+ * La referencia del filtro es el reloj real (ver filtrarSismosPorRango) y el
+ * evento es de julio de 2026: arrancar en "24 h" pintaría un mapa vacío sin que
+ * nadie haya tocado el control, y eso se lee como que el mapa está roto.
+ */
+export const RANGO_TEMPORAL_INICIAL: RangoTemporal = 'todo'
+
+/**
+ * Filtra los sismos al rango pedido, contando hacia atrás desde `referencia`
+ * (por omisión, el ahora real del navegador).
+ *
+ * Pura y total: `'todo'` -o cualquier valor sin límite- devuelve la lista tal
+ * cual, sin copiarla; nunca lanza. La `referencia` se inyecta para poder
+ * probarla con un reloj fijo.
+ *
+ * OJO con el reloj: normalize.ts guarda la hora LOCAL peruana en los
+ * componentes UTC del `instante` (ver formatearInstante). Para que la
+ * comparación sea consistente, en las pruebas la `referencia` se construye con
+ * la misma convención (`Date.UTC` de la hora peruana). En producción el desfase
+ * de 5 h frente al `new Date()` real es despreciable: los rangos son de 24 h y
+ * 7 días, y con datos de julio el filtro da vacío de todos modos.
+ */
+export function filtrarSismosPorRango(
+  sismos: Sismo[],
+  rango: RangoTemporal,
+  referencia: Date = new Date(),
+): Sismo[] {
+  const opcion = RANGOS_TEMPORALES.find((candidata) => candidata.valor === rango)
+  if (!opcion || opcion.horas === null) return sismos
+
+  const finMs = referencia.getTime()
+  const inicioMs = finMs - opcion.horas * MS_POR_HORA
+  return sismos.filter((sismo) => {
+    const ms = sismo.instante.getTime()
+    return ms >= inicioMs && ms <= finMs
+  })
+}
+
+/**
+ * Frase para anunciar cuántos sismos quedan a la vista tras filtrar.
+ *
+ * Va en una región viva (`role="status"`): con un rango que da cero, un mapa
+ * mudo se leería como un error. Decir "no hay sismos en las últimas 24 h"
+ * explica el vacío en vez de dejarlo sin narrar, que es justo lo que un lector
+ * de pantalla necesita. Se separa del componente para poder probar el texto.
+ */
+export function resumenFiltro(visibles: number, total: number, rango: RangoTemporal): string {
+  if (rango === 'todo') {
+    return `Se muestran los ${total} sismos de la secuencia.`
+  }
+
+  // La etiqueta va entre paréntesis y sin artículo cosido a mano: "últimas 24
+  // h" es femenino y "últimos 7 días" masculino, así que cualquier "las/los"
+  // fijo en la plantilla concordaría mal con uno de los dos.
+  const opcion = RANGOS_TEMPORALES.find((candidata) => candidata.valor === rango)
+  const etiqueta = (opcion?.etiqueta ?? '').toLowerCase()
+
+  if (visibles === 0) {
+    return `No hay sismos reportados en el rango seleccionado (${etiqueta}).`
+  }
+  return `Se muestran ${visibles} de ${total} sismos del rango seleccionado (${etiqueta}).`
+}
+
+// ---------------------------------------------------------------------------
 // Distritos
 // ---------------------------------------------------------------------------
 export interface DistritosClasificados {

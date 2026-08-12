@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, act, cleanup } from '@testing-library/react'
+import { render, screen, act, cleanup, fireEvent } from '@testing-library/react'
 import { DISTRITOS_GEOJSON } from '../data/distritos'
 import type { DistritosFeatureCollection, FeatureDistrito } from '../data/distritos'
 import type { Sismo } from '../lib/igp/types'
@@ -537,6 +537,86 @@ describe('<Mapa />', () => {
     unmount()
 
     expect(mapa.removido).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Filtro temporal de la secuencia
+//
+// El evento es de julio de 2026, asi que "las ultimas 24 h" medidas contra el
+// reloj real del dia en que corre el test darian vacio o no, segun el dia. Para
+// que las pruebas sean deterministas se fija el reloj con setSystemTime, usando
+// la misma convencion que normalize.ts (la hora peruana va en los componentes
+// UTC del Date).
+// ---------------------------------------------------------------------------
+describe('<Mapa /> filtro temporal de la secuencia', () => {
+  const AHORA = new Date(Date.UTC(2026, 6, 28, 0, 0, 0))
+
+  /** Un sismo a `horas` hacia atras de AHORA. */
+  function sismoHace(horas: number, id: number): Sismo {
+    return sismo({ id, instante: new Date(AHORA.getTime() - horas * 3_600_000) })
+  }
+
+  /** Ids de los sismos que quedaron volcados en la capa. */
+  function idsEnLaCapa(): number[] {
+    const datos = ultimoMapa().fuentes.get(ID_FUENTE_SISMOS)?.datos as {
+      features: Array<{ properties: { id: number } }>
+    }
+    return datos.features.map((feature) => feature.properties.id)
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(AHORA)
+  })
+
+  it('ofrece los tres rangos como grupo de radios', () => {
+    render(<Mapa sismos={[sismoHace(1, 1)]} cargando={false} error={null} />)
+
+    expect(screen.getByRole('radio', { name: /24 h/i })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /7 d[ií]as/i })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /todo/i })).toBeInTheDocument()
+  })
+
+  it('arranca en "Todo", para que el primer render muestre la secuencia entera', () => {
+    render(
+      <Mapa sismos={[sismoHace(1, 1), sismoHace(24 * 20, 2)]} cargando={false} error={null} />,
+    )
+
+    expect(screen.getByRole('radio', { name: /todo/i })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /24 h/i })).not.toBeChecked()
+  })
+
+  it('no muestra el filtro mientras no hay sismos que acotar', () => {
+    render(<Mapa sismos={[]} cargando error={null} />)
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  })
+
+  it('al elegir "24 h" vuelca en la capa solo los sismos de las últimas 24 horas', () => {
+    render(<Mapa sismos={[sismoHace(1, 1), sismoHace(48, 2)]} cargando={false} error={null} />)
+    cargarMapa()
+    // El default "Todo" tiene a los dos a la vista.
+    expect(idsEnLaCapa()).toEqual([1, 2])
+
+    act(() => {
+      fireEvent.click(screen.getByRole('radio', { name: /24 h/i }))
+    })
+
+    expect(idsEnLaCapa()).toEqual([1])
+  })
+
+  it('cuando el rango deja cero sismos, lo anuncia en vez de dejar el mapa mudo', () => {
+    render(<Mapa sismos={[sismoHace(24 * 20, 1)]} cargando={false} error={null} />)
+    cargarMapa()
+
+    act(() => {
+      fireEvent.click(screen.getByRole('radio', { name: /24 h/i }))
+    })
+
+    // Region viva: un lector de pantalla anuncia el vacio en lugar de callar.
+    expect(screen.getByRole('status')).toHaveTextContent(/no hay sismos/i)
+    expect(idsEnLaCapa()).toEqual([])
   })
 })
 
