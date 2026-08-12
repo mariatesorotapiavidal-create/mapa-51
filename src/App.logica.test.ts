@@ -7,6 +7,9 @@ import {
 } from './data/evento'
 import {
   CIFRAS_VICTIMAS,
+  ESTADO_CTA_REPORTE,
+  ETIQUETA_CTA_REPORTE,
+  REGLA_REPORTE_CIUDADANO,
   describirProfundidadReplicas,
   fechaDeCorte,
   fechaDeCorteSecuencia,
@@ -158,5 +161,36 @@ describe('fechaDeCorteSecuencia', () => {
     // El corte del conteo (23:15) es distinto al de las cifras del COEN (20:00)
     // y, como el de victimas, en UTC ya seria el dia siguiente.
     expect(fechaDeCorteSecuencia()).toBe('27/07/2026')
+  })
+})
+
+describe('REGLA_REPORTE_CIUDADANO', () => {
+  it('nombra qué SÍ se documenta: infraestructura pública y privada', () => {
+    expect(REGLA_REPORTE_CIUDADANO).toMatch(/infraestructura pública y privada/i)
+  })
+
+  it('dice explícitamente que NO se expone a las personas', () => {
+    // Es la mitad protectora de la regla: fotografiar heridos o damnificados en
+    // una emergencia los expone. Si esta parte se cae, el andamiaje pierde su
+    // razon de existir antes que el boton.
+    expect(REGLA_REPORTE_CIUDADANO).toMatch(/personas/i)
+    expect(REGLA_REPORTE_CIUDADANO).toMatch(/evitamos exponer|no exponer|sin exponer/i)
+  })
+
+  it('es una frase en español, sin jerga y bien terminada', () => {
+    expect(REGLA_REPORTE_CIUDADANO).toMatch(/^[A-ZÁÉÍÓÚÑ].*\.$/s)
+  })
+})
+
+describe('ETIQUETA_CTA_REPORTE y ESTADO_CTA_REPORTE', () => {
+  it('la etiqueta invita a reportar el estado de la zona, sin emoji dentro', () => {
+    expect(ETIQUETA_CTA_REPORTE).toMatch(/reportar estado de zona/i)
+    // El ícono es decorativo y va aparte (aria-hidden en la UI): la etiqueta
+    // accesible no debe cargar el emoji.
+    expect(ETIQUETA_CTA_REPORTE).not.toMatch(/\p{Emoji_Presentation}/u)
+  })
+
+  it('el estado avisa que la función todavía no está disponible', () => {
+    expect(ESTADO_CTA_REPORTE).toMatch(/próximamente|pronto|disponible/i)
   })
 })

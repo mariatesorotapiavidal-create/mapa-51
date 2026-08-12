@@ -9,6 +9,9 @@ import {
 } from './data/evento'
 import {
   CIFRAS_VICTIMAS,
+  ESTADO_CTA_REPORTE,
+  ETIQUETA_CTA_REPORTE,
+  REGLA_REPORTE_CIUDADANO,
   describirProfundidadReplicas,
   fechaDeCorte,
   fechaDeCorteSecuencia,
@@ -90,6 +93,37 @@ function App() {
       </header>
 
       <Mapa sismos={sismos} cargando={cargando} error={error} truncado={truncado} />
+
+      {/*
+        ANDAMIAJE del reporte ciudadano. Todavia NO hay backend: el boton se
+        muestra desactivado ("proximamente") y no envia nada. Existe para
+        comunicar la intencion participativa y, sobre todo, para publicar desde
+        ya la regla que protege a las personas. La regla va SIEMPRE visible,
+        arriba del boton: no es una condicion escondida que se acepta al enviar.
+      */}
+      <section className="reporte" aria-labelledby="reporte-titulo">
+        <h2 id="reporte-titulo" className="reporte__titulo">
+          Reporte ciudadano
+        </h2>
+        <p className="reporte__intro">
+          Pronto podrás documentar con una foto el estado de tu zona tras el sismo.
+        </p>
+        <p id="reporte-regla" className="reporte__regla">
+          {REGLA_REPORTE_CIUDADANO}
+        </p>
+        <button
+          type="button"
+          className="reporte__cta"
+          disabled
+          aria-describedby="reporte-regla"
+        >
+          <span className="reporte__cta-icono" aria-hidden="true">
+            📷
+          </span>
+          {ETIQUETA_CTA_REPORTE}
+          <span className="reporte__cta-estado"> ({ESTADO_CTA_REPORTE})</span>
+        </button>
+      </section>
 
       <footer className="pie" role="contentinfo">
         <p>

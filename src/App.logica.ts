@@ -171,3 +171,34 @@ export const CIFRAS_VICTIMAS: readonly CifraMostrada[] = [
 export function totalEventosSecuencia(): number {
   return SECUENCIA_SISMICA.reduce((total, dia) => total + dia.cantidadEventos, 0)
 }
+
+// ---------------------------------------------------------------------------
+// CTA de reporte ciudadano (andamiaje, sin backend todavía)
+//
+// Es el esqueleto de una futura capa colaborativa: un vecino documentaría con
+// una foto el estado de su zona tras el sismo. AÚN NO EXISTE ese backend, así
+// que el botón se muestra DESACTIVADO ("próximamente") y no envía nada. No es un
+// adorno: comunica la intención participativa y, sobre todo, publica desde ya la
+// regla que protegerá a las personas cuando la función se abra.
+//
+// El texto vive aquí, separado del componente, por el mismo motivo que el resto
+// de la lógica de App: se puede afirmar sobre él en un test sin montar la UI.
+// ---------------------------------------------------------------------------
+
+/**
+ * Regla de participación, SIEMPRE visible junto al CTA.
+ *
+ * No es letra chica ni una condición que se acepta escondida: se enseña antes
+ * de que exista el botón funcional, porque marca el límite de qué se documenta.
+ * Fotografiar personas en una emergencia -heridos, damnificados- las expone y
+ * las revictimiza; la unidad de análisis es la INFRAESTRUCTURA, pública o
+ * privada, no la gente. Esa frontera se dice en voz alta desde el andamiaje.
+ */
+export const REGLA_REPORTE_CIUDADANO =
+  'Documentamos infraestructura pública y privada, evitamos exponer personas.'
+
+/** Etiqueta del botón (sin el ícono, que es decorativo). */
+export const ETIQUETA_CTA_REPORTE = 'Reportar estado de zona'
+
+/** Marca de que la función todavía no está disponible: acompaña al botón. */
+export const ESTADO_CTA_REPORTE = 'próximamente'

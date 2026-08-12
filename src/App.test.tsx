@@ -3,6 +3,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import type { Sismo } from './lib/igp/types'
 import { ErrorIgp, fetchResultadoSismos } from './lib/igp/client'
 import { MENSAJES_ERROR_IGP } from './hooks/useSismos'
+import { REGLA_REPORTE_CIUDADANO } from './App.logica'
 import App from './App'
 
 // Se mockea solo la funcion de red: la integracion no debe pegarle a la red,
@@ -204,5 +205,48 @@ describe('<App />', () => {
     await waitFor(() => expect(ultimasProps().error).toBe(MENSAJES_ERROR_IGP['sin-conexion']))
     expect(ultimasProps().sismos).toEqual([])
     expect(ultimasProps().error).not.toContain('Failed to fetch')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Andamiaje del reporte ciudadano
+//
+// Es el esqueleto de una futura capa colaborativa: todavia NO hay backend, asi
+// que el boton se muestra desactivado y no envia nada. Lo que si tiene que estar
+// desde ya es la regla que protege a las personas, siempre visible.
+// ---------------------------------------------------------------------------
+describe('<App /> andamiaje del reporte ciudadano', () => {
+  it('ofrece el CTA de reportar el estado de la zona', () => {
+    render(<App />)
+
+    expect(
+      screen.getByRole('button', { name: /reportar estado de zona/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('lo muestra DESACTIVADO: la función todavía no existe, y no debe prometerse', () => {
+    render(<App />)
+
+    const cta = screen.getByRole('button', { name: /reportar estado de zona/i })
+    expect(cta).toBeDisabled()
+    expect(cta).toHaveTextContent(/próximamente/i)
+  })
+
+  it('publica SIEMPRE la regla que evita exponer a las personas', () => {
+    // No es letra chica que aparezca al enviar: se ve antes de que el boton
+    // funcione, porque marca el limite de que se documenta.
+    render(<App />)
+
+    expect(screen.getByText(REGLA_REPORTE_CIUDADANO)).toBeInTheDocument()
+    expect(screen.getByText(/evitamos exponer personas/i)).toBeInTheDocument()
+    expect(screen.getByText(/infraestructura pública y privada/i)).toBeInTheDocument()
+  })
+
+  it('el CTA es un botón, no un enlace que navegue a algún lado inexistente', () => {
+    render(<App />)
+
+    const cta = screen.getByRole('button', { name: /reportar estado de zona/i })
+    expect(cta).toHaveAttribute('type', 'button')
+    expect(cta).not.toHaveAttribute('href')
   })
 })
