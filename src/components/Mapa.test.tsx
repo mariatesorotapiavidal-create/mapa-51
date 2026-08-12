@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, act, cleanup } from '@testing-library/react'
+import { render, screen, act, cleanup, fireEvent, within } from '@testing-library/react'
 import { DISTRITOS_GEOJSON } from '../data/distritos'
 import type { DistritosFeatureCollection, FeatureDistrito } from '../data/distritos'
 import type { Sismo } from '../lib/igp/types'
@@ -537,6 +537,61 @@ describe('<Mapa />', () => {
     unmount()
 
     expect(mapa.removido).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Tabla accesible de la secuencia (alternativa navegable por teclado)
+//
+// El mapa vive en un lienzo WebGL que un lector de pantalla no puede recorrer.
+// La tabla lleva los mismos datos en HTML semantico, dentro de un <details>.
+// ---------------------------------------------------------------------------
+describe('<Mapa /> tabla accesible de la secuencia', () => {
+  it('ofrece un desplegable para ver la secuencia en tabla, con su conteo', () => {
+    render(<Mapa sismos={[sismo(), sismo({ id: 2 })]} cargando={false} error={null} />)
+
+    expect(screen.getByText(/ver la secuencia en tabla \(2 sismos\)/i)).toBeInTheDocument()
+  })
+
+  it('usa el singular cuando hay un solo sismo', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+
+    expect(screen.getByText(/ver la secuencia en tabla \(1 sismo\)/i)).toBeInTheDocument()
+  })
+
+  it('presenta los sismos en una tabla con encabezados de columna', () => {
+    render(<Mapa sismos={[sismo()]} cargando={false} error={null} />)
+    fireEvent.click(screen.getByText(/ver la secuencia en tabla/i))
+
+    const tabla = screen.getByRole('table')
+    expect(within(tabla).getByRole('columnheader', { name: /fecha y hora/i })).toBeInTheDocument()
+    expect(within(tabla).getByRole('columnheader', { name: /magnitud/i })).toBeInTheDocument()
+    expect(within(tabla).getByRole('columnheader', { name: /profundidad/i })).toBeInTheDocument()
+    expect(within(tabla).getByRole('columnheader', { name: /referencia/i })).toBeInTheDocument()
+  })
+
+  it('muestra cada sismo con los mismos datos que su popup', () => {
+    render(
+      <Mapa
+        sismos={[sismo({ id: 7, magnitud: 3.5, profundidadKm: 12 })]}
+        cargando={false}
+        error={null}
+      />,
+    )
+    fireEvent.click(screen.getByText(/ver la secuencia en tabla/i))
+
+    const tabla = screen.getByRole('table')
+    expect(within(tabla).getByText('18/07/2026, 21:24:34')).toBeInTheDocument()
+    expect(within(tabla).getByText('M 3.5')).toBeInTheDocument()
+    expect(within(tabla).getByText('12 km')).toBeInTheDocument()
+    expect(within(tabla).getByText(/7 km al S de Chupaca/i)).toBeInTheDocument()
+  })
+
+  it('no pinta la tabla mientras todavía no hay sismos', () => {
+    render(<Mapa sismos={[]} cargando error={null} />)
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByText(/ver la secuencia en tabla/i)).not.toBeInTheDocument()
   })
 })
 

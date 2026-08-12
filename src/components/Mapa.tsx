@@ -37,6 +37,7 @@ import {
   boundsCentradosEnEpicentro,
   clasificarDistritos,
   crearContenidoPopup,
+  filasSecuencia,
   mensajeDeErrorMapa,
   sismosAGeoJson,
 } from './Mapa.logica'
@@ -325,6 +326,9 @@ export default function Mapa({
 
   const clasificados = useMemo(() => clasificarDistritos(distritos), [distritos])
 
+  // Filas de la tabla accesible: los mismos sismos del mapa, ya formateados.
+  const filas = useMemo(() => filasSecuencia(sismos), [sismos])
+
   // Montaje del mapa. Solo depende de `distritos` porque cambiar la geometria
   // implica reconstruir las capas base; los sismos se sincronizan aparte.
   useEffect(() => {
@@ -565,6 +569,53 @@ export default function Mapa({
           )}
         </ul>
       </div>
+
+      {/*
+        ALTERNATIVA NAVEGABLE POR TECLADO. El mapa dibuja los sismos en un
+        lienzo WebGL: un lector de pantalla no ve nada ahi y el teclado no puede
+        recorrer un circulo. Esta tabla lleva los MISMOS datos que el popup de
+        cada sismo, en un <details> que se abre con Enter/espacio. Solo aparece
+        cuando hay sismos que tabular; con la lista vacia (cargando o error) no
+        habria nada que mostrar y el aviso de estado ya cubre ese caso.
+      */}
+      {sismos.length > 0 && (
+        <details className="mapa__tabla">
+          <summary className="mapa__tabla-resumen">
+            Ver la secuencia en tabla ({filas.length}{' '}
+            {filas.length === 1 ? 'sismo' : 'sismos'})
+          </summary>
+          <div
+            className="mapa__tabla-scroll"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla de la secuencia sísmica, desplazable en horizontal"
+          >
+            <table className="mapa__tabla-datos">
+              <caption className="mapa__tabla-titulo">
+                Sismos de la secuencia reportados por el IGP: los mismos que dibuja el mapa.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Fecha y hora</th>
+                  <th scope="col">Magnitud</th>
+                  <th scope="col">Profundidad</th>
+                  <th scope="col">Referencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filas.map((fila) => (
+                  <tr key={fila.id}>
+                    <th scope="row">{fila.fechaHora}</th>
+                    <td>{fila.magnitud}</td>
+                    <td>{fila.profundidad}</td>
+                    <td>{fila.referencia}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
 
       {clasificados.sinGeometria.length > 0 && (
         <section className="mapa__faltantes">

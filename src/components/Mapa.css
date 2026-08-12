@@ -151,6 +151,73 @@
   outline: 1px solid #0e7490;
 }
 
+/* ------------------ Tabla accesible de la secuencia ------------------
+   Alternativa navegable por teclado a los sismos del lienzo WebGL. Vive en un
+   <details> para no cargar la pagina; el <summary> se abre con teclado. Sobria:
+   reusa los tokens de gris, sin color nuevo. */
+.mapa__tabla {
+  padding: 0 1rem 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.mapa__tabla-resumen {
+  padding: 0.5rem 0;
+  font-weight: 600;
+  color: var(--texto-fuerte);
+  cursor: pointer;
+}
+
+/* Contenedor desplazable: en pantalla angosta la tabla no cabe entera. El
+   tabindex lo vuelve desplazable tambien con el teclado, no solo con el dedo. */
+.mapa__tabla-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--linea);
+  border-radius: 4px;
+}
+
+.mapa__tabla-datos {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.mapa__tabla-titulo {
+  padding: 0.5rem 0.625rem;
+  text-align: left;
+  color: var(--texto-tenue);
+  line-height: 1.4;
+}
+
+.mapa__tabla-datos th,
+.mapa__tabla-datos td {
+  padding: 0.375rem 0.625rem;
+  border-top: 1px solid var(--linea);
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.mapa__tabla-datos thead th {
+  position: sticky;
+  top: 0;
+  background: var(--superficie-2);
+  color: var(--texto-fuerte);
+  font-weight: 600;
+}
+
+/* La referencia es la unica celda de texto largo: se le deja envolver. */
+.mapa__tabla-datos td:last-child {
+  white-space: normal;
+  min-width: 12rem;
+}
+
+/* Numeros alineados: magnitud y profundidad se comparan de un vistazo. */
+.mapa__tabla-datos tbody th,
+.mapa__tabla-datos td {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--texto);
+}
+
 /* Distritos que no pudieron dibujarse: se declaran, no se inventan. */
 .mapa__faltantes {
   margin: 0;

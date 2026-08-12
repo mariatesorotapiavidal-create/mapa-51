@@ -315,6 +315,45 @@ export function sismosAGeoJson(sismos: Sismo[]): ColeccionSismos {
 }
 
 // ---------------------------------------------------------------------------
+// Tabla accesible de la secuencia
+//
+// El mapa dibuja los sismos en un lienzo WebGL: un lector de pantalla no ve
+// nada ahi y con el teclado no se puede recorrer un circulo. La tabla es la
+// alternativa navegable, con los MISMOS datos que muestra el popup de cada
+// sismo. Formatear las filas aca -y no en el JSX- las deja probar sin montar la
+// tabla, y garantiza que la magnitud y la profundidad se lean igual que en el
+// globo del mapa.
+// ---------------------------------------------------------------------------
+
+/** Una fila de la tabla accesible: todo ya formateado como texto para pintar. */
+export interface FilaSismo {
+  id: number
+  fechaHora: string
+  /** Magnitud con su prefijo, igual que el popup: "M 5.1". */
+  magnitud: string
+  /** Profundidad con su unidad: "24 km". */
+  profundidad: string
+  referencia: string
+}
+
+/**
+ * Convierte los sismos en filas ya formateadas para la tabla accesible.
+ *
+ * Respeta el ORDEN en que llegan -no reordena- para que la tabla muestre el
+ * mismo conjunto y la misma secuencia que la capa del mapa. Con lista vacia
+ * devuelve `[]`, y la tabla simplemente no se pinta.
+ */
+export function filasSecuencia(sismos: Sismo[]): FilaSismo[] {
+  return sismos.map((sismo) => ({
+    id: sismo.id,
+    fechaHora: formatearInstante(sismo.instante),
+    magnitud: `M ${sismo.magnitud}`,
+    profundidad: `${sismo.profundidadKm} km`,
+    referencia: sismo.referencia,
+  }))
+}
+
+// ---------------------------------------------------------------------------
 // Distritos
 // ---------------------------------------------------------------------------
 export interface DistritosClasificados {

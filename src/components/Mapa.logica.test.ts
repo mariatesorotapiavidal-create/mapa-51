@@ -16,6 +16,7 @@ import {
   clasificarDistritos,
   clasificarErrorMapa,
   crearContenidoPopup,
+  filasSecuencia,
   formatearInstante,
   mensajeDeErrorMapa,
   radioPorMagnitud,
@@ -253,6 +254,34 @@ describe('sismosAGeoJson', () => {
 
   it('devuelve una coleccion vacia con lista vacia, para poder limpiar la capa', () => {
     expect(sismosAGeoJson([])).toEqual({ type: 'FeatureCollection', features: [] })
+  })
+})
+
+describe('filasSecuencia', () => {
+  it('formatea cada sismo con los mismos datos que el popup del mapa', () => {
+    const [fila] = filasSecuencia([sismo({ id: 7, magnitud: 3.5, profundidadKm: 12 })])
+
+    expect(fila.id).toBe(7)
+    expect(fila.fechaHora).toBe('18/07/2026, 21:24:34')
+    // La magnitud lleva su prefijo "M" y la profundidad su unidad, igual que el
+    // globo: la tabla no puede leerse distinto del mapa.
+    expect(fila.magnitud).toBe('M 3.5')
+    expect(fila.profundidad).toBe('12 km')
+    expect(fila.referencia).toBe('7 km al S de Chupaca, Chupaca - Junín')
+  })
+
+  it('respeta el orden de llegada, sin reordenar la secuencia', () => {
+    const filas = filasSecuencia([
+      sismo({ id: 1 }),
+      sismo({ id: 2 }),
+      sismo({ id: 3 }),
+    ])
+
+    expect(filas.map((f) => f.id)).toEqual([1, 2, 3])
+  })
+
+  it('con lista vacia devuelve [], y asi la tabla no se pinta', () => {
+    expect(filasSecuencia([])).toEqual([])
   })
 })
 
